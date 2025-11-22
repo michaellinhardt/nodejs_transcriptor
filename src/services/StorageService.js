@@ -727,29 +727,12 @@ class StorageService {
     try {
       const files = await fs.readdir(transcriptsPath);
 
-      // PRIORITY 1: Search for NEW pattern first (tr_ prefix)
-      let match = files.find(
+      // Search for tr_ prefix pattern
+      const match = files.find(
         (file) =>
           (file.startsWith(`tr_${videoId}_`) && file.endsWith('.md')) ||
           file === `tr_${videoId}.md`
       );
-
-      // PRIORITY 2: Fallback to OLD pattern for backward compatibility (transcript_ prefix)
-      if (!match) {
-        match = files.find(
-          (file) =>
-            (file.startsWith(`transcript_${videoId}_`) && file.endsWith('.md')) ||
-            file === `transcript_${videoId}.md`
-        );
-      }
-
-      // PRIORITY 3: Fallback to OLDEST pattern for backward compatibility (no prefix)
-      if (!match) {
-        match = files.find(
-          (file) =>
-            (file.startsWith(`${videoId}_`) && file.endsWith('.md')) || file === `${videoId}.md`
-        );
-      }
 
       return match ? path.join(transcriptsPath, match) : null;
     } catch (error) {

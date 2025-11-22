@@ -11,7 +11,7 @@ const dateUtils = require('../utils/dateUtils');
  * Migration transformations:
  * - Date format: YYYY-MM-DD -> YYMMDDTHHMM
  * - Registry structure: Remove links field
- * - Filenames: {videoId}*.md -> transcript_{videoId}*.md -> tr_{videoId}*.md
+ * - Filenames: {videoId}*.md -> tr_{videoId}*.md
  * - Metadata: Add fallback channel/title if missing
  *
  * @class MigrationService
@@ -141,7 +141,7 @@ class MigrationService {
 
   /**
    * Rename transcript files from old to new pattern
-   * Pattern: {videoId}*.md -> transcript_{videoId}*.md -> tr_{videoId}*.md
+   * Pattern: {videoId}*.md -> tr_{videoId}*.md
    * CRITICAL FIX: Added file locking and transaction boundaries
    *
    * @param {Object} registry - Registry data (for video ID validation)
@@ -176,32 +176,7 @@ class MigrationService {
           continue;
         }
 
-        // Migration path 1: transcript_ -> tr_
-        if (file.startsWith('transcript_')) {
-          const oldPath = path.join(transcriptsPath, file);
-          const newFile = file.replace(/^transcript_/, 'tr_');
-          const newPath = path.join(transcriptsPath, newFile);
-
-          // Check if target already exists
-          if (await fs.pathExists(newPath)) {
-            console.warn(`  Target exists, skipping: ${newFile}`);
-            continue;
-          }
-
-          // CRITICAL: Validate paths before rename (prevent traversal)
-          if (!oldPath.startsWith(transcriptsPath) || !newPath.startsWith(transcriptsPath)) {
-            throw new Error(`Path traversal attempt detected: ${file}`);
-          }
-
-          // Perform rename
-          renameLog.push({ from: file, to: newFile });
-          await fs.rename(oldPath, newPath);
-          stats.filesRenamed++;
-          console.log(`  Renamed: ${file} -> ${newFile}`);
-          continue;
-        }
-
-        // Migration path 2: {videoId}*.md -> tr_{videoId}*.md
+        // Migration: {videoId}*.md -> tr_{videoId}*.md
         const videoIdMatch = /^([A-Za-z0-9_-]{11})(_.*)?\.md$/.exec(file);
         if (!videoIdMatch) {
           continue;
