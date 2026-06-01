@@ -41,9 +41,7 @@ program
   .description('YouTube transcript extraction and management tool')
   .version(version)
   .option('-q, --quiet', 'Suppress all output except errors')
-  .option('-v, --verbose', 'Show detailed operation logs')
-  .option('--rag-generator', 'Execute RAG generator after processing transcripts')
-  .option('--rag-generator-gemini', 'Execute RAG generator Gemini after processing transcripts');
+  .option('-v, --verbose', 'Show detailed operation logs');
 
 /**
  * Setup verbosity based on command line flags
@@ -72,7 +70,7 @@ function setupVerbosity() {
  */
 function setupCommands() {
   // Default action: process youtube.md file in current directory
-  // Implements FR-8.1, TR-1, FR-12.1 (RAG generator integration)
+  // Implements FR-8.1, TR-1
   program.action(
     asyncHandler(async () => {
       let processCommand;
