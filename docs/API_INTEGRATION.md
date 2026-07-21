@@ -20,6 +20,7 @@ This document provides comprehensive details on the API contract, authentication
 The API requires authentication through an API key that must be configured in the environment before running the application. The key is stored in a `.env` file and loaded at application startup.
 
 **Required Environment Variable:**
+
 ```bash
 SCRAPE_CREATORS_API_KEY=your_api_key_here
 ```
@@ -27,11 +28,13 @@ SCRAPE_CREATORS_API_KEY=your_api_key_here
 **Setup Steps:**
 
 1. Copy the example environment file:
+
    ```bash
    cp .env.example .env
    ```
 
 2. Edit `.env` and add your API key:
+
    ```bash
    # .env file
    SCRAPE_CREATORS_API_KEY=sk_live_abc123xyz789...
@@ -77,16 +80,16 @@ The API accepts a JSON payload with a single required field:
 
 **Field Descriptions:**
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `url` | string | Yes | Full YouTube video URL (supports youtube.com/watch?v= and youtu.be/ formats) |
+| Field | Type   | Required | Description                                                                  |
+| ----- | ------ | -------- | ---------------------------------------------------------------------------- |
+| `url` | string | Yes      | Full YouTube video URL (supports youtube.com/watch?v= and youtu.be/ formats) |
 
 **Required Headers:**
 
-| Header | Value | Description |
-|--------|-------|-------------|
-| `x-api-key` | `{SCRAPE_CREATORS_API_KEY}` | Authentication credential from environment |
-| `Content-Type` | `application/json` | Request body format |
+| Header         | Value                       | Description                                |
+| -------------- | --------------------------- | ------------------------------------------ |
+| `x-api-key`    | `{SCRAPE_CREATORS_API_KEY}` | Authentication credential from environment |
+| `Content-Type` | `application/json`          | Request body format                        |
 
 ### Response Schema
 
@@ -100,11 +103,12 @@ Successful responses return JSON with the transcript content:
 
 **Field Descriptions:**
 
-| Field | Type | Description |
-|-------|------|-------------|
+| Field                  | Type   | Description                                                                                        |
+| ---------------------- | ------ | -------------------------------------------------------------------------------------------------- |
 | `transcript_only_text` | string | Plain text transcript without timestamps, speaker labels, or formatting. Ready for direct storage. |
 
 **Response Characteristics:**
+
 - Maximum size: 10MB per transcript
 - Encoding: UTF-8
 - Format: Plain text (no markdown, HTML, or structured format)
@@ -124,9 +128,9 @@ async function fetchTranscript(videoUrl, apiKey) {
     {
       headers: {
         'x-api-key': apiKey,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
       },
-      timeout: 30000 // 30 seconds
+      timeout: 30000, // 30 seconds
     }
   );
 
@@ -152,15 +156,15 @@ The API integration implements comprehensive error handling per Technical Requir
 
 ### Error Code Matrix
 
-| HTTP Status | Error Type | Behavior | Rationale |
-|-------------|------------|----------|-----------|
-| 400 Bad Request | `INVALID_REQUEST` | Skip URL, log error, continue processing | URL is invalid or video unavailable. No retry will succeed. |
-| 401 Unauthorized | `UNAUTHORIZED` | Exit process, display API key error | Invalid credentials. User must fix configuration before retry. |
-| 429 Too Many Requests | `RATE_LIMITED` | Exponential backoff retry (1s, 2s, 4s), max 3 attempts | Temporary rate limit. Retry with increasing delays. |
-| 500 Server Error | `SERVER_ERROR` | Skip URL, log error, continue processing | API server issue. Retry unlikely to succeed immediately. |
-| 502/503 Service Unavailable | `SERVER_ERROR` | Skip URL, log error, continue processing | API infrastructure issue. Skip and process remaining URLs. |
-| Network timeout | `TIMEOUT` | Skip URL, log error, continue processing | Request exceeded 30-second limit. Video may be too long or API slow. |
-| Connection refused | `NETWORK` | Skip URL, log error, continue processing | Network connectivity issue. Continue with other URLs. |
+| HTTP Status                 | Error Type        | Behavior                                               | Rationale                                                            |
+| --------------------------- | ----------------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
+| 400 Bad Request             | `INVALID_REQUEST` | Skip URL, log error, continue processing               | URL is invalid or video unavailable. No retry will succeed.          |
+| 401 Unauthorized            | `UNAUTHORIZED`    | Exit process, display API key error                    | Invalid credentials. User must fix configuration before retry.       |
+| 429 Too Many Requests       | `RATE_LIMITED`    | Exponential backoff retry (1s, 2s, 4s), max 3 attempts | Temporary rate limit. Retry with increasing delays.                  |
+| 500 Server Error            | `SERVER_ERROR`    | Skip URL, log error, continue processing               | API server issue. Retry unlikely to succeed immediately.             |
+| 502/503 Service Unavailable | `SERVER_ERROR`    | Skip URL, log error, continue processing               | API infrastructure issue. Skip and process remaining URLs.           |
+| Network timeout             | `TIMEOUT`         | Skip URL, log error, continue processing               | Request exceeded 30-second limit. Video may be too long or API slow. |
+| Connection refused          | `NETWORK`         | Skip URL, log error, continue processing               | Network connectivity issue. Continue with other URLs.                |
 
 ### Error Handling Flow
 
@@ -239,6 +243,7 @@ The application provides detailed logging for troubleshooting:
 The application implements selective retry logic based on error type. Only **429 Too Many Requests** errors trigger retry attempts, as these represent temporary rate limiting that can be resolved by waiting.
 
 Other error types (400, 401, 500, timeout, network) do not trigger retries because:
+
 - **400**: Request is malformed or video unavailable (retry won't fix)
 - **401**: Credentials invalid (requires configuration fix)
 - **500**: Server error (retry unlikely to succeed immediately)
@@ -249,12 +254,12 @@ Other error types (400, 401, 500, timeout, network) do not trigger retries becau
 
 When a 429 error occurs, the system waits before retrying with exponentially increasing delays:
 
-| Attempt | Base Delay | Jitter Range | Actual Delay |
-|---------|------------|--------------|--------------|
-| 1 (initial) | 0ms | - | 0ms |
-| 2 (retry 1) | 1000ms | ±250ms | 750-1250ms |
-| 3 (retry 2) | 2000ms | ±500ms | 1500-2500ms |
-| 4 (retry 3) | 4000ms | ±1000ms | 3000-5000ms |
+| Attempt     | Base Delay | Jitter Range | Actual Delay |
+| ----------- | ---------- | ------------ | ------------ |
+| 1 (initial) | 0ms        | -            | 0ms          |
+| 2 (retry 1) | 1000ms     | ±250ms       | 750-1250ms   |
+| 3 (retry 2) | 2000ms     | ±500ms       | 1500-2500ms  |
+| 4 (retry 3) | 4000ms     | ±1000ms      | 3000-5000ms  |
 
 **Jitter**: Random variation (±25%) prevents thundering herd problem when multiple clients retry simultaneously.
 
@@ -301,7 +306,6 @@ async function fetchWithRetry(videoUrl, maxAttempts = 3) {
     try {
       const response = await axios.post(API_URL, { url: videoUrl }, config);
       return response.data.transcript_only_text;
-
     } catch (error) {
       lastError = error;
 
@@ -346,15 +350,27 @@ class APIClient {
     this.retryBudget = new Map(); // Track retry attempts per video
   }
 
-  async initialize() { /* Setup axios instance */ }
+  async initialize() {
+    /* Setup axios instance */
+  }
 
-  async fetchTranscript(videoUrl) { /* Main public method */ }
+  async fetchTranscript(videoUrl) {
+    /* Main public method */
+  }
 
   // Private helper methods:
-  async _fetchWithRetry(videoUrl, attempt = 1) { /* Retry logic */ }
-  _transformError(error) { /* Error classification */ }
-  _validateResponse(response) { /* Response validation */ }
-  _sanitizeConfig(config) { /* Remove sensitive data from logs */ }
+  async _fetchWithRetry(videoUrl, attempt = 1) {
+    /* Retry logic */
+  }
+  _transformError(error) {
+    /* Error classification */
+  }
+  _validateResponse(response) {
+    /* Response validation */
+  }
+  _sanitizeConfig(config) {
+    /* Remove sensitive data from logs */
+  }
 }
 ```
 
@@ -363,6 +379,7 @@ class APIClient {
 The `fetchTranscript()` method is the public API for retrieving transcripts:
 
 **Method Signature:**
+
 ```javascript
 /**
  * Fetch transcript for YouTube video
@@ -388,16 +405,19 @@ async fetchTranscript(videoUrl)
 Axios interceptors handle cross-cutting concerns:
 
 **Request Interceptor** (src/services/APIClient.js):
+
 - Adds `x-api-key` header to all requests
 - Logs sanitized request details (URL without API key)
 - Validates request configuration
 
 **Response Interceptor**:
+
 - Logs response size and duration
 - Validates response structure
 - Enforces 10MB size limit per TR specifications
 
 **Error Interceptor**:
+
 - Catches HTTP errors and network failures
 - Transforms to application error types
 - Sanitizes error messages (removes API key, sensitive data)
@@ -438,11 +458,13 @@ class TranscriptService {
 Manual testing should cover these scenarios to validate API integration:
 
 **Happy Path:**
+
 1. Valid API key, valid YouTube URL → Transcript retrieved successfully
 2. Verify `transcript_only_text` field extracted correctly
 3. Check transcript saved to storage
 
 **Error Scenarios:**
+
 1. **Invalid API Key (401)**:
    - Remove API key from .env
    - Run `transcriptor`
@@ -476,18 +498,18 @@ For development and testing, you can use a mock server to simulate API behavior:
 const nock = require('nock');
 
 // Mock successful response
-nock('https://api.scrape-creators.com')
-  .post('/transcript')
-  .reply(200, {
-    transcript_only_text: 'This is a test transcript.'
-  });
+nock('https://api.scrape-creators.com').post('/transcript').reply(200, {
+  transcript_only_text: 'This is a test transcript.',
+});
 
 // Mock rate limit with retry
-nock('https://api.scrape-creators.com')
-  .post('/transcript')
-  .reply(429, { error: 'Rate limit exceeded' }, {
-    'Retry-After': '2'
-  });
+nock('https://api.scrape-creators.com').post('/transcript').reply(
+  429,
+  { error: 'Rate limit exceeded' },
+  {
+    'Retry-After': '2',
+  }
+);
 
 // Mock authentication error
 nock('https://api.scrape-creators.com')
@@ -498,6 +520,7 @@ nock('https://api.scrape-creators.com')
 ### Simulating Error Conditions
 
 **API Key Validation:**
+
 ```bash
 # Test missing API key
 unset SCRAPE_CREATORS_API_KEY
@@ -506,11 +529,13 @@ transcriptor
 ```
 
 **Rate Limit Testing:**
+
 - Process a batch of 100+ videos to trigger rate limiting
 - Observe retry behavior in logs
 - Verify exponential backoff delays (1s, 2s, 4s)
 
 **Timeout Simulation:**
+
 - Use a video known to have very long transcripts
 - Monitor request duration in logs
 - Verify 30-second timeout enforcement
@@ -522,10 +547,12 @@ transcriptor
 #### Issue 1: "API authentication failed (401)"
 
 **Symptoms:**
+
 - Application exits immediately with 401 error
 - Message: "API authentication failed. Check SCRAPE_CREATORS_API_KEY"
 
 **Solutions:**
+
 1. Verify `.env` file exists in project root
 2. Check `SCRAPE_CREATORS_API_KEY` is set and not empty
 3. Ensure no extra spaces around API key value
@@ -535,10 +562,12 @@ transcriptor
 #### Issue 2: "Rate limit exceeded (429)" on every request
 
 **Symptoms:**
+
 - Every API call returns 429 immediately
 - Retries exhaust quickly
 
 **Solutions:**
+
 1. Check if rate limit was exceeded recently (100/min limit)
 2. Wait 60 seconds for rate limit window to reset
 3. Reduce batch size to stay under 100 videos per minute
@@ -547,10 +576,12 @@ transcriptor
 #### Issue 3: "Request timeout after 30000ms"
 
 **Symptoms:**
+
 - Requests consistently timeout at 30 seconds
 - Specific videos always timeout
 
 **Solutions:**
+
 1. Check internet connection speed
 2. Verify video is accessible (not geo-blocked or private)
 3. Video may have extremely long transcript (>10MB)
@@ -560,10 +591,12 @@ transcriptor
 #### Issue 4: All requests fail with "Invalid YouTube URL (400)"
 
 **Symptoms:**
+
 - Valid URLs consistently return 400 errors
 - API rejects URL format
 
 **Solutions:**
+
 1. Verify URL format in youtube.md (one URL per line)
 2. Check for extra characters or whitespace
 3. Ensure URL is complete (includes https://)
@@ -579,7 +612,7 @@ Enable detailed logging by modifying `src/constants/APIClientConstants.js`:
 const API_CLIENT_CONFIG = {
   // ... existing config
   validateStatus: (status) => status < 500, // Accept all client errors
-  debug: true // Enable detailed axios logging
+  debug: true, // Enable detailed axios logging
 };
 ```
 
@@ -616,20 +649,20 @@ Key configuration values from `src/constants/APIClientConstants.js`:
 ```javascript
 const API_CLIENT_CONFIG = {
   BASE_URL: 'https://api.scrape-creators.com',
-  TIMEOUT: 30000,                    // 30 seconds
-  MAX_RETRIES: 3,                    // Maximum retry attempts
-  RETRY_DELAYS: [1000, 2000, 4000],  // Exponential backoff (ms)
-  MAX_RETRY_AFTER: 60000,            // Maximum Retry-After value (60s)
-  MAX_TRANSCRIPT_SIZE: 10485760      // 10MB in bytes
+  TIMEOUT: 30000, // 30 seconds
+  MAX_RETRIES: 3, // Maximum retry attempts
+  RETRY_DELAYS: [1000, 2000, 4000], // Exponential backoff (ms)
+  MAX_RETRY_AFTER: 60000, // Maximum Retry-After value (60s)
+  MAX_TRANSCRIPT_SIZE: 10485760, // 10MB in bytes
 };
 
 const ERROR_TYPES = {
-  INVALID_REQUEST: 'INVALID_REQUEST',     // 400
-  UNAUTHORIZED: 'UNAUTHORIZED',           // 401
-  RATE_LIMITED: 'RATE_LIMITED',           // 429
-  SERVER_ERROR: 'SERVER_ERROR',           // 500, 502, 503
-  TIMEOUT: 'TIMEOUT',                     // ETIMEDOUT
-  NETWORK: 'NETWORK'                      // ECONNREFUSED, etc.
+  INVALID_REQUEST: 'INVALID_REQUEST', // 400
+  UNAUTHORIZED: 'UNAUTHORIZED', // 401
+  RATE_LIMITED: 'RATE_LIMITED', // 429
+  SERVER_ERROR: 'SERVER_ERROR', // 500, 502, 503
+  TIMEOUT: 'TIMEOUT', // ETIMEDOUT
+  NETWORK: 'NETWORK', // ECONNREFUSED, etc.
 };
 ```
 
@@ -643,6 +676,7 @@ The API enforces a **100 requests per minute** rate limit. The integration handl
 4. **Sequential Processing**: Processes URLs one at a time (not concurrent)
 
 **Best Practices:**
+
 - Process videos in batches of <100 per minute
 - Allow retry logic to handle rate limits automatically
 - Monitor logs for frequent 429 errors (may indicate need to slow down)
@@ -707,12 +741,13 @@ GET https://www.youtube.com/oembed?url={encoded_youtube_url}&format=json
 
 **Query Parameters:**
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `url` | string | Yes | URL-encoded full YouTube video URL (e.g., `https://youtu.be/dQw4w9WgXcQ`) |
-| `format` | string | Yes | Response format - always `json` |
+| Parameter | Type   | Required | Description                                                               |
+| --------- | ------ | -------- | ------------------------------------------------------------------------- |
+| `url`     | string | Yes      | URL-encoded full YouTube video URL (e.g., `https://youtu.be/dQw4w9WgXcQ`) |
+| `format`  | string | Yes      | Response format - always `json`                                           |
 
 **Example Request:**
+
 ```
 https://www.youtube.com/oembed?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ&format=json
 ```
@@ -741,12 +776,13 @@ Successful responses return JSON with video metadata:
 
 **Fields Used by Transcriptor:**
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `title` | string | Original video title (preserved as-is for display) |
-| `author_name` | string | Channel name/creator name |
+| Field         | Type   | Description                                        |
+| ------------- | ------ | -------------------------------------------------- |
+| `title`       | string | Original video title (preserved as-is for display) |
+| `author_name` | string | Channel name/creator name                          |
 
 **Response Characteristics:**
+
 - Encoding: UTF-8
 - Format: JSON
 - Unused fields: Ignored (only title and author_name extracted)
@@ -760,16 +796,13 @@ async function fetchMetadata(videoId) {
   const videoUrl = `https://youtu.be/${videoId}`;
   const encodedUrl = encodeURIComponent(videoUrl);
 
-  const response = await axios.get(
-    `https://www.youtube.com/oembed?url=${encodedUrl}&format=json`,
-    {
-      timeout: 15000 // 15 seconds
-    }
-  );
+  const response = await axios.get(`https://www.youtube.com/oembed?url=${encodedUrl}&format=json`, {
+    timeout: 15000, // 15 seconds
+  });
 
   return {
     title: response.data.title,
-    channel: response.data.author_name
+    channel: response.data.author_name,
   };
 }
 ```
@@ -789,12 +822,12 @@ The metadata fetch is **non-fatal** - if it fails, the system uses fallback valu
 
 **Error Code Matrix:**
 
-| HTTP Status | Error Type | Behavior | Fallback Values |
-|-------------|------------|----------|-----------------|
-| 404 Not Found | `VIDEO_NOT_FOUND` | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
-| 400 Bad Request | `INVALID_REQUEST` | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
-| 500 Server Error | `SERVER_ERROR` | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
-| Network timeout | `TIMEOUT` | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
+| HTTP Status      | Error Type        | Behavior                            | Fallback Values                                      |
+| ---------------- | ----------------- | ----------------------------------- | ---------------------------------------------------- |
+| 404 Not Found    | `VIDEO_NOT_FOUND` | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
+| 400 Bad Request  | `INVALID_REQUEST` | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
+| 500 Server Error | `SERVER_ERROR`    | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
+| Network timeout  | `TIMEOUT`         | Use fallback, log warning, continue | channel: "Unknown Channel"<br>title: "Unknown Title" |
 
 **Key Difference from Transcript API**: Metadata failures are **non-fatal**. Unlike transcript fetch failures which skip the URL entirely, metadata failures allow processing to continue with placeholder values.
 
@@ -856,6 +889,7 @@ The metadata fetch is **non-fatal** - if it fails, the system uses fallback valu
 Unlike the Scrape Creators API, the oEmbed API does **not** implement retry logic:
 
 **Rationale**:
+
 - Metadata is non-critical (fallback values are acceptable)
 - Reduces processing time for failed metadata fetches
 - Simplifies error handling (immediate fallback)
@@ -874,7 +908,7 @@ async function processVideo(videoId, url) {
   // Parallel fetch for new videos
   const [transcript, metadata] = await Promise.all([
     apiClient.fetchTranscript(url),
-    metadataService.fetchVideoMetadata(videoId)
+    metadataService.fetchVideoMetadata(videoId),
   ]);
 
   // Both complete (or fail) before continuing
@@ -883,6 +917,7 @@ async function processVideo(videoId, url) {
 ```
 
 **Benefits**:
+
 - Reduced processing time: 15-30 second savings per video
 - API calls don't block each other
 - Independent error handling (one can fail without affecting the other)
@@ -894,6 +929,7 @@ async function processVideo(videoId, url) {
 The fetched title is used to generate descriptive filenames:
 
 **Title Formatting Utility** (`src/utils/titleFormatter.js`):
+
 - Input: `"How to Build REST APIs - Complete Tutorial"`
 - Process: Lowercase → replace spaces → sanitize → truncate
 - Output: `"how_to_build_rest_apis_complete_tutorial"`
@@ -904,40 +940,40 @@ The fetched title is used to generate descriptive filenames:
 **Fallback Filename**: If title is "Unknown Title", format as `"tr_{videoId}_unknown_title.md"`
 
 **File Locations**: The same naming pattern is applied to both storage locations:
+
 - Project directory: `./transcripts/tr_{youtubeID}_{formatted_title}.md`
 - Global registry: `~/.transcriptor/transcripts/tr_{youtubeID}_{formatted_title}.md`
 
 ### Integration with File Content
 
-The fetched metadata populates a structured markdown header in each transcript file:
+The fetched metadata populates a YAML frontmatter header in each transcript file:
 
 **Transcript File Structure**:
+
 ```markdown
-# Transcript
+---
+description: Youtube transcript of video ID dQw4w9WgXcQ
+title: how_to_build_rest_apis_complete_tutorial
+channel: javascript_mastery
+url: https://youtu.be/dQw4w9WgXcQ
+---
 
-## Information
-
-- **Channel**: javascript_mastery
-- **Title**: how_to_build_rest_apis_complete_tutorial
-- **Youtube ID**: dQw4w9WgXcQ
-- **URL**: https://youtu.be/dQw4w9WgXcQ
-
-## Content
-
-[Transcript content follows...]
+[Transcript content follows on the line right after the closing ---]
 ```
 
 **Field Descriptions**:
-- `Channel`: From `author_name` field, sanitized and formatted (or "Unknown Channel")
-- `Title`: From `title` field, sanitized and formatted (or "Unknown Title")
-- `Youtube ID`: Video identifier
-- `URL`: Standardized short URL format
+
+- `description`: Fixed sentence embedding the video identifier
+- `title`: From `title` field, sanitized and formatted (or "Unknown Title")
+- `channel`: From `author_name` field, sanitized and formatted (or "Unknown Channel")
+- `url`: Standardized short URL format
 
 ### Testing Integration
 
 **Testing Scenarios:**
 
 **Happy Path:**
+
 1. Valid video ID → Metadata retrieved successfully
 2. Verify `title` and `author_name` fields extracted correctly
 3. Check metadata appears in file header
@@ -981,7 +1017,7 @@ nock('https://www.youtube.com')
     title: 'Test Video Title',
     author_name: 'Test Channel',
     type: 'video',
-    provider_name: 'YouTube'
+    provider_name: 'YouTube',
   });
 
 // Mock 404 error
@@ -1027,18 +1063,19 @@ The registry is a JSON object with a single top-level array:
 
 ### Field Specifications
 
-| Field | Type | Required | Format | Description |
-|-------|------|----------|--------|-------------|
-| `youtubeId` | string | Yes | YouTube video ID (11 chars) | Unique identifier for the video |
-| `channel` | string | Yes | Sanitized lowercase | Formatted channel name (sanitized like title) |
-| `title` | string | Yes | Sanitized lowercase | Formatted video title (sanitized) |
-| `date_added` | string | Yes | `YYMMDDTHHMM` | Timestamp when video was added to registry |
+| Field        | Type   | Required | Format                      | Description                                   |
+| ------------ | ------ | -------- | --------------------------- | --------------------------------------------- |
+| `youtubeId`  | string | Yes      | YouTube video ID (11 chars) | Unique identifier for the video               |
+| `channel`    | string | Yes      | Sanitized lowercase         | Formatted channel name (sanitized like title) |
+| `title`      | string | Yes      | Sanitized lowercase         | Formatted video title (sanitized)             |
+| `date_added` | string | Yes      | `YYMMDDTHHMM`               | Timestamp when video was added to registry    |
 
 ### Date Format Details
 
 **Format**: `YYMMDDTHHMM`
 
 **Components**:
+
 - `YY`: Two-digit year (e.g., `25` for 2025)
 - `MM`: Two-digit month (01-12)
 - `DD`: Two-digit day (01-31)
@@ -1047,6 +1084,7 @@ The registry is a JSON object with a single top-level array:
 - `MM`: Two-digit minute (00-59)
 
 **Examples**:
+
 - `251122T1430` = November 22, 2025 at 2:30 PM
 - `251225T0000` = December 25, 2025 at midnight
 - `260101T2359` = January 1, 2026 at 11:59 PM
@@ -1058,6 +1096,7 @@ The registry is a JSON object with a single top-level array:
 Both `channel` and `title` fields store **formatted versions** of the metadata:
 
 **Formatting Process** (applied by `src/utils/titleFormatter.js`):
+
 1. Convert to lowercase
 2. Replace spaces with underscores
 3. Remove special characters (keep alphanumeric, underscores, hyphens)
@@ -1066,14 +1105,15 @@ Both `channel` and `title` fields store **formatted versions** of the metadata:
 
 **Examples**:
 
-| Original | Formatted |
-|----------|-----------|
-| "JavaScript Mastery" | "javascript_mastery" |
+| Original                             | Formatted                         |
+| ------------------------------------ | --------------------------------- |
+| "JavaScript Mastery"                 | "javascript_mastery"              |
 | "How to Build REST APIs - Tutorial!" | "how_to_build_rest_apis_tutorial" |
-| "Tech & Code" | "tech_code" |
-| "Unknown Channel" | "unknown_channel" |
+| "Tech & Code"                        | "tech_code"                       |
+| "Unknown Channel"                    | "unknown_channel"                 |
 
 **Consistency**: The same formatted values are used in:
+
 - Registry `channel` and `title` fields
 - Transcript filenames
 - Transcript file content headers
@@ -1081,9 +1121,11 @@ Both `channel` and `title` fields store **formatted versions** of the metadata:
 ### Schema Changes from Previous Versions
 
 **Removed Fields**:
+
 - `links` array - No longer tracked in registry (symbolic links removed from system)
 
 **Modified Fields**:
+
 - `date_added`: Changed from `YYYY-MM-DD` format to `YYMMDDTHHMM` format
 - `channel`: Now stores formatted/sanitized version instead of original
 - `title`: Now stores formatted/sanitized version instead of original
@@ -1093,6 +1135,7 @@ Both `channel` and `title` fields store **formatted versions** of the metadata:
 **When**: After each successful video processing
 
 **Process**:
+
 1. Fetch transcript and metadata from APIs
 2. Format channel and title using `titleFormatter.js`
 3. Generate timestamp in `YYMMDDTHHMM` format
@@ -1110,11 +1153,12 @@ The registry prevents duplicate entries by checking `youtubeId`:
 
 ```javascript
 function isDuplicate(youtubeId, existingVideos) {
-  return existingVideos.some(video => video.youtubeId === youtubeId);
+  return existingVideos.some((video) => video.youtubeId === youtubeId);
 }
 ```
 
 If a video is processed multiple times (e.g., user runs tool again with same URL):
+
 - Registry entry is NOT duplicated
 - Existing entry remains unchanged
 - Transcript file may be overwritten in storage
@@ -1134,17 +1178,20 @@ If a video is processed multiple times (e.g., user runs tool again with same URL
 ### Error Handling
 
 **Registry Write Failures**:
+
 - Error logged to console
 - Processing continues (non-fatal)
 - Video transcript still saved to disk
 - Retry on next video processing
 
 **Registry Read Failures**:
+
 - Treated as empty registry
 - New registry file created
 - Warning logged to console
 
 **Corrupted Registry**:
+
 - JSON parse error handled gracefully
 - Backup created: `data.json.backup.{timestamp}`
 - Fresh registry initialized
@@ -1155,6 +1202,7 @@ If a video is processed multiple times (e.g., user runs tool again with same URL
 The registry is used by the cleanup routine to identify old transcripts:
 
 **Cleanup Process**:
+
 1. Read `data.json` registry
 2. Filter entries by date (compare `YYMMDD` portion only)
 3. Identify transcripts older than threshold (e.g., 30 days)
@@ -1213,6 +1261,7 @@ function matchesDate(dateAdded, targetDate) {
 ```
 
 **Notes**:
+
 - Videos sorted by `date_added` (newest first - optional, not enforced)
 - Each entry corresponds to a transcript file: `tr_{youtubeId}_{title}.md`
 - Fallback values shown in last entry (metadata fetch failed)
@@ -1222,6 +1271,7 @@ function matchesDate(dateAdded, targetDate) {
 The registry service validates entries before writing:
 
 **Required Validations**:
+
 1. `youtubeId` must be non-empty string
 2. `youtubeId` must be exactly 11 characters
 3. `channel` must be non-empty string
@@ -1230,6 +1280,7 @@ The registry service validates entries before writing:
 6. No duplicate `youtubeId` values
 
 **Invalid Entry Handling**:
+
 - Entry rejected with error logged
 - Registry write operation aborted
 - User notified of validation failure
@@ -1239,6 +1290,7 @@ The registry service validates entries before writing:
 If upgrading from a previous version with different schema:
 
 **Migration Strategy**:
+
 1. Detect old format (presence of `links` array or `YYYY-MM-DD` date format)
 2. Create backup: `data.json.pre-migration.backup`
 3. Transform each entry:

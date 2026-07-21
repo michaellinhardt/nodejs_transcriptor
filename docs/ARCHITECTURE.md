@@ -113,6 +113,7 @@ graph TD
 **Responsibility**: Parse command-line arguments and route to appropriate command handlers
 
 **Key Functions**:
+
 - Parse argv with commander.js
 - Define available commands (default, help, data, clean)
 - Route commands to handlers
@@ -121,6 +122,7 @@ graph TD
 **Dependencies**: commander.js library
 
 **Interfaces**:
+
 ```javascript
 // Entry point
 #!/usr/bin/env node
@@ -147,6 +149,7 @@ program.action(() => require('./commands/process')());
 #### Command Handlers (src/commands/)
 
 **Process Command** (`src/commands/process.js`):
+
 - Validates youtube.md file exists
 - Reads and parses YouTube URLs
 - Runs auto-maintenance to validate integrity
@@ -154,16 +157,19 @@ program.action(() => require('./commands/process')());
 - Displays summary statistics
 
 **Help Command** (`src/commands/help.js`):
+
 - Displays usage information
 - Shows command examples
 - Triggered when youtube.md missing
 
 **Data Command** (`src/commands/data.js`):
+
 - Loads registry from storage
 - Calculates statistics (count, size, date range)
 - Formats output in human-readable form
 
 **Clean Command** (`src/commands/clean.js`):
+
 - Validates date format (YYYY-MM-DD)
 - Converts to YYMMDD and matches against date portion of date_added (ignores THHMM)
 - Filters registry for entries older than date (boundary excluded)
@@ -175,6 +181,7 @@ program.action(() => require('./commands/process')());
 **Responsibility**: Orchestrate transcript and metadata acquisition with cache-first strategy
 
 **Key Functions**:
+
 - Check cache before API calls (FR-2.3, TR-6)
 - Fetch transcripts and metadata in parallel via APIClient and MetadataService (FR-2.1, FR-2.2)
 - Save transcripts with metadata headers immediately (FR-2.4, FR-11, crash resilience)
@@ -186,6 +193,7 @@ program.action(() => require('./commands/process')());
 **Dependencies**: StorageService, APIClient, MetadataService, LinkManager, PathResolver
 
 **Key Methods**:
+
 ```javascript
 class TranscriptService {
   async processBatch(urls) // Process multiple URLs sequentially
@@ -198,6 +206,7 @@ class TranscriptService {
 ```
 
 **Processing Workflow** (TR-25):
+
 1. Extract video ID from URL
 2. Check cache (registry + file existence)
 3. If cache hit: load transcript from storage
@@ -215,6 +224,7 @@ class TranscriptService {
 **Responsibility**: Manage filesystem persistence and registry operations
 
 **Key Functions**:
+
 - Initialize storage structure (~/.transcriptor, transcripts/)
 - Load and save registry with atomic writes (TR-8, FR-9.1)
 - Validate registry structure (FR-9.2)
@@ -225,6 +235,7 @@ class TranscriptService {
 **Dependencies**: fs-extra, PathResolver, Validators
 
 **Key Methods**:
+
 ```javascript
 class StorageService {
   async initialize() // Create directory structure (TR-19)
@@ -239,6 +250,7 @@ class StorageService {
 ```
 
 **Registry Schema**:
+
 ```javascript
 {
   "videoId1": {
@@ -259,6 +271,7 @@ class StorageService {
 **Responsibility**: HTTP communication with Scrape Creators API
 
 **Key Functions**:
+
 - Configure axios instance with authentication
 - Inject API key via request interceptor
 - Fetch transcripts from external API (FR-2.1)
@@ -270,6 +283,7 @@ class StorageService {
 **Dependencies**: axios, ErrorHandler, ValidationHelpers, URLValidator
 
 **Key Methods**:
+
 ```javascript
 class APIClient {
   async initialize() // Setup axios instance with interceptors
@@ -282,6 +296,7 @@ class APIClient {
 ```
 
 **Error Handling** (TR-12):
+
 - 400 Bad Request → Skip URL, continue
 - 401 Unauthorized → Exit process with API key error
 - 429 Rate Limited → Exponential backoff (1s, 2s, 4s), max 3 attempts
@@ -293,6 +308,7 @@ class APIClient {
 **Responsibility**: Fetch video metadata from YouTube oEmbed API and format for file operations
 
 **Key Functions**:
+
 - Fetch video title and channel name via YouTube oEmbed API (FR-2.2)
 - Format titles for filesystem compatibility (FR-2.5)
 - Build standardized short URLs (FR-3.3)
@@ -303,6 +319,7 @@ class APIClient {
 **Dependencies**: axios
 
 **Key Methods**:
+
 ```javascript
 class MetadataService {
   async fetchVideoMetadata(videoId) // Fetch from oEmbed API (TR-20)
@@ -314,6 +331,7 @@ class MetadataService {
 ```
 
 **Error Handling** (TR-29):
+
 - 404 Not Found → Use fallback values, log warning, continue
 - 400 Bad Request → Use fallback values, log warning, continue
 - 500 Server Error → Use fallback values, log warning, continue
@@ -321,10 +339,12 @@ class MetadataService {
 - **No retry logic** (metadata is non-critical)
 
 **Fallback Values**:
+
 - channel: "Unknown Channel"
 - title: "Unknown Title"
 
 **Title Formatting** (TR-26):
+
 - Lowercase transformation
 - Spaces to underscores
 - Remove non-alphanumeric characters (except dash/underscore)
@@ -336,6 +356,7 @@ class MetadataService {
 **Responsibility**: Create and manage symbolic links between central storage and project directories
 
 **Key Functions**:
+
 - Create symbolic links (FR-4.1, TR-9)
 - Handle cross-platform path resolution
 - Ensure project-local transcripts/ directory exists
@@ -343,6 +364,7 @@ class MetadataService {
 **Dependencies**: fs-extra, StorageService, PathResolver
 
 **Key Methods**:
+
 ```javascript
 class LinkManager {
   async createLink(videoId, formattedTitle) // Create symlink
@@ -351,6 +373,7 @@ class LinkManager {
 ```
 
 **Link Structure**:
+
 ```
 Source: ~/.transcriptor/transcripts/tr_{videoId}_{formattedTitle}.md
 Target: ./transcripts/tr_{videoId}_{formattedTitle}.md (project-local)
@@ -363,6 +386,7 @@ Filename: Built using formatted title (tr_{videoId}_{formattedTitle}.md)
 **Responsibility**: Validate data integrity and clean orphaned entries
 
 **Key Functions**:
+
 - Check registry entries have corresponding files (FR-7.1, TR-14)
 - Remove orphaned registry entries
 - Run before each processing operation
@@ -370,6 +394,7 @@ Filename: Built using formatted title (tr_{videoId}_{formattedTitle}.md)
 **Dependencies**: StorageService
 
 **Key Methods**:
+
 ```javascript
 class MaintenanceService {
   async validateIntegrity() // Check registry vs filesystem
@@ -378,6 +403,7 @@ class MaintenanceService {
 ```
 
 **Integrity Check Workflow** (TR-14):
+
 1. Load registry
 2. For each video ID in registry:
    - Check if transcript file exists
@@ -496,9 +522,9 @@ sequenceDiagram
    - Metadata from YouTube oEmbed API (no retry, non-fatal)
 7. **Title Formatting**: Sanitize title and channel for filesystem compatibility
 8. **Metadata Header**: Build header with formatted channel, formatted title, video ID, and URL
-9. **Storage**: Save transcript with metadata header to ~/.transcriptor/transcripts/tr_{id}_{formattedTitle}.md immediately
+9. **Storage**: Save transcript with metadata header to ~/.transcriptor/transcripts/tr*{id}*{formattedTitle}.md immediately
 10. **Registry Update**: Add entry to data.json with date_added (YYMMDDTHHMM format), formatted channel, and formatted title
-11. **Link Creation**: Create symbolic link in ./transcripts/ pointing to central storage (tr_{id}_{formattedTitle}.md)
+11. **Link Creation**: Create symbolic link in ./transcripts/ pointing to central storage (tr*{id}*{formattedTitle}.md)
 12. **Summary**: Display processing results (success count, cache hits, failures)
 
 ## Storage Architecture
@@ -540,6 +566,7 @@ graph TD
 ### Storage Structure Details
 
 **Central Storage** (`~/.transcriptor/`):
+
 - **Location**: User home directory, cross-platform
 - **Purpose**: Single source of truth for all transcripts
 - **Persistence**: Data persists across all projects
@@ -548,16 +575,18 @@ graph TD
   - `transcripts/`: Directory containing transcript markdown files
 
 **Transcript Files** (`~/.transcriptor/transcripts/tr_{videoId}_{formattedTitle}.md`):
+
 - **Naming**: `tr_` prefix + video ID + underscore + formatted title (FR-2.5, TR-23)
-- **Format**: Markdown with structured headers (FR-11)
+- **Format**: Markdown with YAML frontmatter (FR-11)
 - **Content**:
-  - `# Transcript` header
-  - `## Information` section with formatted channel, formatted title, YouTube ID, URL (TR-27)
-  - `## Content` section with transcript text from API
+  - Frontmatter block with description (embeds video ID), formatted title,
+    formatted channel, URL (TR-27)
+  - Transcript text from API immediately after the closing `---` (no blank line)
 - **Encoding**: UTF-8
 - **Size limit**: 10MB maximum per TR specifications
 
 **Registry File** (`~/.transcriptor/data.json`):
+
 - **Format**: JSON with 2-space indentation
 - **Schema**: `{videoId: {date_added, channel, title}}` (FR-3.2, TR-24)
 - **date_added format**: YYMMDDTHHMM (includes date and time)
@@ -567,6 +596,7 @@ graph TD
 - **Validation**: Structure validated on load, corrupted file regenerated
 
 **Project-Local Links** (`./transcripts/tr_{videoId}_{formattedTitle}.md`):
+
 - **Type**: Symbolic links (symlinks)
 - **Target**: Points to central storage transcript
 - **Naming**: `tr_` prefix + video ID + underscore + formatted title
@@ -578,31 +608,37 @@ graph TD
 ### Services Layer
 
 **TranscriptService** (`src/services/TranscriptService.js`):
+
 - Interface: `processBatch(urls)`, `processVideo(videoId, url)`, `_fetchMetadataAndTranscript(videoId, url)`
 - Responsibilities: Orchestrate transcript and metadata workflow, parallel fetching, cache management, statistics
 - Dependencies: StorageService, APIClient, MetadataService, LinkManager
 
 **StorageService** (`src/services/StorageService.js`):
+
 - Interface: `initialize()`, `loadRegistry()`, `saveRegistry()`, `saveTranscript()`, `loadTranscript()`
 - Responsibilities: File persistence, registry operations, atomic writes
 - Dependencies: fs-extra, PathResolver
 
 **APIClient** (`src/services/APIClient.js`):
+
 - Interface: `initialize()`, `fetchTranscript(videoUrl)`
 - Responsibilities: HTTP communication, error handling, retry logic
 - Dependencies: axios, ErrorHandler, URLValidator
 
 **MetadataService** (`src/services/MetadataService.js`):
+
 - Interface: `fetchVideoMetadata(videoId)`, `formatTitle(title)`, `buildShortUrl(videoId)`, `buildMetadataHeader(metadata, videoId)`
 - Responsibilities: Fetch metadata from YouTube oEmbed API, title formatting, URL building, header generation
 - Dependencies: axios
 
 **LinkManager** (`src/services/LinkManager.js`):
+
 - Interface: `createLink(videoId, formattedTitle)`
 - Responsibilities: Symbolic link creation with formatted filenames
 - Dependencies: fs-extra, StorageService, PathResolver
 
 **MaintenanceService** (`src/services/MaintenanceService.js`):
+
 - Interface: `validateIntegrity()`
 - Responsibilities: Data integrity checks, orphan cleanup
 - Dependencies: StorageService
@@ -610,46 +646,55 @@ graph TD
 ### Utilities Layer
 
 **PathResolver** (`src/utils/pathResolver.js`):
+
 - Interface: `getStoragePath()`, `getTranscriptsPath()`, `getRegistryPath()`, `getLocalTranscriptsPath()`
 - Responsibilities: Cross-platform path resolution
 - Dependencies: path, process.env
 
 **Validators** (`src/utils/validators.js`):
+
 - Interface: `isValidDate()`, `sanitizeVideoId()`, `assertValidDate()`
 - Responsibilities: Input validation, sanitization
 - Dependencies: None
 
 **URLParser** (`src/utils/URLParser.js`):
+
 - Interface: `parseURLs(fileContent)`, `extractVideoId(url)`
 - Responsibilities: YouTube URL parsing, video ID extraction
 - Dependencies: YouTubeConstants (regex patterns)
 
 **ConsoleFormatter** (`src/utils/ConsoleFormatter.js`):
+
 - Interface: `formatSuccess()`, `formatError()`, `formatStats()`
 - Responsibilities: Consistent console output formatting
 - Dependencies: None
 
 **StatisticsCalculator** (`src/utils/StatisticsCalculator.js`):
+
 - Interface: `calculate(registry, transcriptsPath)`
 - Responsibilities: Calculate metrics (count, size, date range), display metadata (channel, title)
 - Dependencies: fs-extra
 
 **TitleFormatter** (`src/utils/titleFormatter.js`):
+
 - Interface: `formatTitle(title)`, `sanitizeForFilename(title)`
 - Responsibilities: Title sanitization for filesystem, lowercase conversion, space replacement
 - Dependencies: None
 
 **URLShortener** (`src/utils/urlShortener.js`):
+
 - Interface: `buildShortUrl(videoId)`
 - Responsibilities: Generate standardized youtu.be URLs
 - Dependencies: None
 
 **ErrorHandler** (`src/utils/ErrorHandler.js`):
+
 - Interface: `transformHttpError()`, `isRetryableError()`
 - Responsibilities: Error classification and transformation
 - Dependencies: APIClientConstants
 
 **ResultFactory** (`src/utils/ResultFactory.js`):
+
 - Interface: `createSuccess()`, `createError()`, `createCacheHit()`
 - Responsibilities: Standardized result objects
 - Dependencies: None
@@ -684,12 +729,14 @@ graph TD
 ```
 
 **Field Descriptions**:
+
 - `videoId` (key): 11-character YouTube video identifier
 - `date_added`: Timestamp in YYMMDDTHHMM format when transcript first acquired
 - `channel`: Formatted channel name (sanitized, lowercase, underscores)
 - `title`: Formatted video title (sanitized, lowercase, underscores)
 
 **Validation Rules**:
+
 - Only allowed keys: `date_added`, `channel`, `title` (FR-3.2)
 - `date_added` must match YYMMDDTHHMM format (/^\d{6}T\d{4}$/)
 - `channel` must be non-empty string
@@ -698,32 +745,29 @@ graph TD
 ### Transcript File Format
 
 ```markdown
-# Transcript
-
-## Information
-
-Channel: javascript_mastery
-Title: how_to_build_rest_apis_complete_tutorial
-Youtube ID: dQw4w9WgXcQ
-URL: https://youtu.be/dQw4w9WgXcQ
-
-## Content
+---
+description: Youtube transcript of video ID dQw4w9WgXcQ
+title: how_to_build_rest_apis_complete_tutorial
+channel: javascript_mastery
+url: https://youtu.be/dQw4w9WgXcQ
+---
 
 Hello and welcome to this video tutorial. Today we're going to learn about
 JavaScript promises and async await patterns. Let's start with the basics...
 ```
 
 **Structure** (FR-11):
-- **Header**: `# Transcript` markdown heading
-- **Information Section**: `## Information` heading followed by metadata fields
-  - Channel: Formatted channel name (sanitized)
-  - Title: Formatted video title (sanitized)
-  - Youtube ID: Video identifier
-  - URL: Standardized short URL (youtu.be format)
-- **Content Section**: `## Content` heading followed by transcript text
+
+- **Frontmatter**: YAML block delimited by `---` lines
+  - description: Fixed sentence embedding the video identifier
+  - title: Formatted video title (sanitized)
+  - channel: Formatted channel name (sanitized)
+  - url: Standardized short URL (youtu.be format)
+- **Content**: Transcript text starting on the line right after the closing `---` (no blank line)
 
 **Characteristics**:
-- Structured markdown format with headers (FR-11.1)
+
+- YAML frontmatter followed by plain transcript text (FR-11.1)
 - Formatted metadata (lowercase, underscores, sanitized)
 - No timestamps or speaker labels in transcript
 - Plain text transcript content from `transcript_only_text`
@@ -755,6 +799,7 @@ All transcript requests follow this priority:
 4. **Cache Miss**: If either false, fetch from API
 
 **Benefits**:
+
 - Minimizes API calls (reduces costs, improves speed)
 - Prevents duplicate API requests for same video
 - Enables offline access to previously-fetched transcripts
@@ -770,6 +815,7 @@ All registry and transcript writes use atomic operations:
 3. **Verify**: Confirm file exists after write
 
 **Benefits**:
+
 - Prevents partial writes during crashes
 - Ensures data integrity
 - Enables re-run to complete unfinished work
@@ -777,6 +823,7 @@ All registry and transcript writes use atomic operations:
 **Implementation**: StorageService.saveRegistry() and saveTranscript()
 
 **Crash Recovery Example**:
+
 - Process crashes after transcript saved but before registry update
 - Re-run: Cache check fails (not in registry), fetch again
 - Auto-maintenance: Detects orphaned file, adds to registry
@@ -786,11 +833,13 @@ All registry and transcript writes use atomic operations:
 Transcripts are shared via symbolic links rather than copies:
 
 **Approach**:
+
 - Central storage: One authoritative copy in ~/.transcriptor/transcripts/
 - Project access: Symbolic link in ./transcripts/ points to central copy
 - Registry tracking: All link locations stored in registry
 
 **Benefits**:
+
 - Storage efficiency: Single copy serves multiple projects
 - Consistency: All projects always see same content
 - Easy updates: Change central file, all links reflect update
@@ -798,6 +847,7 @@ Transcripts are shared via symbolic links rather than copies:
 **Implementation**: LinkManager.createLink()
 
 **Cross-Platform Considerations**:
+
 - Windows requires proper path handling (absolute paths)
 - macOS/Linux use standard symlink operations
 - Force option overwrites existing links
@@ -807,6 +857,7 @@ Transcripts are shared via symbolic links rather than copies:
 URLs are processed one at a time rather than concurrently:
 
 **Rationale**:
+
 - API rate limiting: Sequential prevents hitting 100/min limit quickly
 - Error isolation: Individual failure doesn't affect batch
 - Resource control: Limits memory usage for large batches
@@ -817,6 +868,7 @@ URLs are processed one at a time rather than concurrently:
 ## Cross-References to Code
 
 ### Entry Points
+
 - CLI Router: `src/index.js`
 - Main Command: `src/commands/process.js`
 - Help Display: `src/commands/help.js`
@@ -824,6 +876,7 @@ URLs are processed one at a time rather than concurrently:
 - Cleanup: `src/commands/clean.js`
 
 ### Core Services
+
 - Transcript Workflow: `src/services/TranscriptService.js`
 - Storage Operations: `src/services/StorageService.js`
 - API Integration: `src/services/APIClient.js`
@@ -832,6 +885,7 @@ URLs are processed one at a time rather than concurrently:
 - Integrity Checks: `src/services/MaintenanceService.js`
 
 ### Utilities
+
 - Path Resolution: `src/utils/pathResolver.js`
 - URL Parsing: `src/utils/URLParser.js`
 - Validation: `src/utils/validators.js`
@@ -841,6 +895,7 @@ URLs are processed one at a time rather than concurrently:
 - URL Shortening: `src/utils/urlShortener.js`
 
 ### Configuration
+
 - API Constants: `src/constants/APIClientConstants.js`
 - YouTube Patterns: `src/utils/YouTubeConstants.js`
 - Log Templates: `src/utils/LogMessages.js`
@@ -881,6 +936,7 @@ Utilities
 **File I/O**: Minimal reads (registry once, transcripts on cache hit only)
 
 **Bottlenecks**:
+
 - API fetch time (30s timeout per transcript, 15s for metadata)
 - Parallel fetching reduces total wait time per video
 - Large batches (100+ videos) hit rate limit
@@ -889,12 +945,14 @@ Utilities
 ## Scalability Considerations
 
 **Current Design**:
+
 - Handles up to 1000 videos efficiently
 - Registry file size grows linearly (approximately 200 bytes per entry with metadata)
 - Sequential processing limits throughput to ~100 videos/minute
 - Parallel metadata fetching saves 15-30 seconds per video
 
 **Optimization Opportunities** (future):
+
 - Batch registry updates (write once per batch instead of per video)
 - Parallel API requests (respect rate limit with queue)
 - Registry indexing for large datasets (>10,000 videos)
@@ -903,11 +961,13 @@ Utilities
 ## Security Architecture
 
 **API Key Protection**:
+
 - Loaded from .env (never hardcoded)
 - Never logged or displayed
 - Sanitized from error messages
 
 **Path Validation**:
+
 - Video IDs sanitized (alphanumeric + dash only)
 - Titles sanitized for filesystem (alphanumeric, underscore, dash only)
 - Path traversal prevented (validates video ID and title format)
@@ -915,6 +975,7 @@ Utilities
 - Absolute paths used throughout
 
 **Error Message Sanitization**:
+
 - API responses truncated in errors
 - Sensitive data removed from logs
 - User-facing errors provide guidance without exposing internals

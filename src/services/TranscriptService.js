@@ -408,15 +408,23 @@ class TranscriptService {
    * @returns {Object} Metadata {channel, title}
    */
   _extractMetadataFromTranscript(transcript) {
-    const lines = transcript.split('\n');
     let channel = 'Unknown Channel';
     let title = 'Unknown Title';
 
-    for (const line of lines.slice(0, 10)) {
-      // Check first 10 lines
-      if (line.startsWith('Channel: ')) {
+    const lines = transcript.split('\n');
+
+    // Metadata lives in the YAML frontmatter block at the top of the file
+    if (lines[0] !== '---') {
+      return { channel, title };
+    }
+
+    for (const line of lines.slice(1, 10)) {
+      if (line === '---') {
+        break;
+      }
+      if (line.startsWith('channel: ')) {
         channel = line.substring(9).trim();
-      } else if (line.startsWith('Title: ')) {
+      } else if (line.startsWith('title: ')) {
         title = line.substring(7).trim();
       }
     }

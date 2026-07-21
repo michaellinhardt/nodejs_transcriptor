@@ -41,7 +41,7 @@ FR-2.3: System shall check cache before fetching
 
 FR-2.4: System shall persist transcripts immediately
 
-- Format: tr_{video-id}_{formatted-title}.md file
+- Format: tr*{video-id}*{formatted-title}.md file
 - Location: Both ~/.transcriptor/transcripts and project ./transcripts directories
 - Content: Metadata section followed by transcript text
 - Timing: Save after each successful fetch
@@ -100,34 +100,31 @@ FR-4.1: System shall create project-local access points
 
 - Location: ./transcripts/ folder in current directory
 - Type: Symbolic links to centralized storage
-- Naming: tr_{video-id}_{formatted-title}.md
+- Naming: tr*{video-id}*{formatted-title}.md
 
 ### FR-11: Transcript File Structure
 
-FR-11.1: System shall structure transcript files with metadata headers
+FR-11.1: System shall structure transcript files with a YAML frontmatter header
 
 ```markdown
-# Transcript
+---
+description: Youtube transcript of video ID {video-id}
+title: { formatted_title }
+channel: { formatted_channel }
+url: { standardized_short_url }
+---
 
-## Information
-
-Channel: {formatted_channel}
-Title: {formatted_title}
-Youtube ID: {video-id}
-URL: {standardized_short_url}
-
-## Content
-
-[transcript text]
+[transcript text, starting on the line right after the closing ---]
 ```
 
 FR-11.2: Metadata presentation requirements
 
-- Format: Markdown structure with sections
-- Channel: Formatted version (sanitized)
-- Title: Formatted version (sanitized)
-- Youtube ID: Unique video identifier
-- URL: Standardized short URL format (https://youtu.be/{video-id})
+- Format: YAML frontmatter block delimited by `---` lines
+- description: Fixed sentence embedding the unique video identifier
+- title: Formatted version (sanitized)
+- channel: Formatted version (sanitized)
+- url: Standardized short URL format (https://youtu.be/{video-id})
+- Content: transcript text follows the closing `---` with no blank line
 
 ## Maintenance Operations
 

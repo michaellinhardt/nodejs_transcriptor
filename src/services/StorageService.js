@@ -494,7 +494,7 @@ class StorageService {
       const existingContent = await fs.readFile(path.join(transcriptsPath, finalFilename), 'utf8');
 
       // If same video ID, this is the correct file (updating metadata)
-      if (existingContent.includes(`Youtube ID: ${videoId}`)) {
+      if (existingContent.includes(`Youtube transcript of video ID ${videoId}`)) {
         break;
       }
 
@@ -525,11 +525,11 @@ class StorageService {
   }
 
   /**
-   * Build metadata header for transcript file
+   * Build YAML frontmatter header for transcript file
    * CRITICAL: Implements FR-11, TR-27 metadata header
    * @param {Object} metadata - {channel, title}
    * @param {string} videoId - Video ID
-   * @returns {string} Formatted header
+   * @returns {string} Frontmatter block (ends with the closing ---)
    */
   buildMetadataHeader(metadata, videoId) {
     const { channel, title } = metadata;
@@ -544,19 +544,14 @@ class StorageService {
     const metadataService = new MetadataService();
     const shortUrl = metadataService.buildShortUrl(videoId);
 
-    // Format header with markdown structure (preserve original title, no sanitization)
+    // YAML frontmatter (preserve original title, no sanitization)
     const header = [
-      `# Transcript`,
-      ``,
-      `## Information`,
-      ``,
-      `Channel: ${channel}`,
-      `Title: ${title}`,
-      `Youtube ID: ${videoId}`,
-      `URL: ${shortUrl}`,
-      ``,
-      `## Content`,
-      ``,
+      `---`,
+      `description: Youtube transcript of video ID ${videoId}`,
+      `title: ${title}`,
+      `channel: ${channel}`,
+      `url: ${shortUrl}`,
+      `---`,
     ].join('\n');
 
     return header;
@@ -666,11 +661,12 @@ class StorageService {
       throw new Error(`Invalid content: must be non-empty string (video ID: ${videoId})`);
     }
 
-    // Build file content with optional metadata header
+    // Build file content with optional frontmatter header
+    // Transcript starts directly on the line after the closing --- (no blank line)
     let fileContent = content;
     if (metadata && metadata.channel && metadata.title) {
       const header = this.buildMetadataHeader(metadata, videoId);
-      fileContent = `${header}\n${content}\n`;
+      fileContent = `${header}\n${content}`;
     }
 
     // Validate size BEFORE building filename (fail fast)
