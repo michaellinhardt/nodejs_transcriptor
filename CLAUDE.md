@@ -4,10 +4,11 @@ Guidance for working in this repository.
 
 ## What this project is
 
-`transcriptor` is a Node.js CLI that collects YouTube video transcripts. It reads
-YouTube URLs from a `youtube.md` file, fetches each transcript once, caches it in a
-central per-user store, and exposes the transcripts as Markdown files via symbolic
-links in the current project's `./transcripts/` directory.
+`transcriptor` is a Node.js CLI that collects YouTube video transcripts. It takes
+YouTube URLs/video IDs from CLI arguments or from a `youtube.md` file, fetches each
+transcript once, caches it in a central per-user store, and copies the transcripts
+as real Markdown files into the current project's `./transcripts/` directory (a
+cached video processed again just gets a fresh copy, no API call).
 
 The scope is intentionally narrow: **fetch, cache, and store transcripts as local
 files.** There is no analysis/generation layer. (A previous "RAG generation" feature
@@ -17,11 +18,18 @@ was removed; do not reintroduce RAG, Gemini, or post-processing of transcripts.)
 
 ```bash
 transcriptor                      # default: process youtube.md in the current dir
+transcriptor <urls-or-ids>        # process an argument list instead of youtube.md;
+                                  # comma- or space-separated, URLs and bare 11-char
+                                  # IDs can be mixed (youtube.md is then ignored)
 transcriptor help                 # detailed usage
 transcriptor data                 # repository statistics
 transcriptor clean YYYY-MM-DD     # remove transcripts older than the given date
 # Global flags: -q/--quiet, -v/--verbose (mutually exclusive)
 ```
+
+Output is minimal by design (the CLI is meant to be driven by an AI): one line per
+video — `cached|fetched <relative-path>` on stdout, `failed <input>: <error>` on
+stderr. All detailed logs, summaries, and maintenance chatter appear only with `-v`.
 
 Dev scripts (see `package.json`):
 
@@ -46,11 +54,13 @@ delegates to `src/index.js`, a commander.js router that wires the commands in
 
 Processing pipeline (`src/commands/process.js` → `TranscriptService`):
 
-1. Validate `youtube.md` exists, read and parse URLs (skip comments/invalid/dupes).
+1. Collect inputs: CLI arguments (comma-/space-separated URLs and/or IDs) or, when
+   none are given, `youtube.md` (skip comments; invalid inputs become `failed` lines;
+   dedupe by video ID).
 2. Run maintenance integrity validation on the registry.
-3. For each URL: extract video ID, check cache, fetch on miss, fetch metadata,
-   persist, and create a symlink in `./transcripts/`.
-4. Display a results summary.
+3. For each video: check cache, fetch on miss, fetch metadata, persist centrally,
+   and copy the file into `./transcripts/` (replacing legacy symlinks/stale copies).
+4. Emit one result line per video; full summary only in verbose mode.
 
 ### Services (`src/services/`)
 
@@ -61,16 +71,17 @@ Processing pipeline (`src/commands/process.js` → `TranscriptService`):
 - **MetadataService** — fetches video titles via the YouTube oEmbed API.
 - **StorageService** — file persistence and the JSON registry; uses RegistryCache.
 - **RegistryCache** — in-memory caching layer over the registry for large datasets.
-- **LinkManager** — creates/removes the symbolic links between central storage and
-  the project-local `./transcripts/`.
+- **LinkManager** — copies transcripts from central storage into the project-local
+  `./transcripts/` (replaces legacy symlinks from older versions).
 - **MaintenanceService** — automated integrity validation (removes orphans, etc.).
 - **MigrationService** — migrates older on-disk data structures to the current format.
 
 ### Storage layout (`src/utils/pathResolver.js`)
 
 - `~/.transcriptor/transcripts/` — central transcript Markdown files (source of truth).
-- `~/.transcriptor/data.json` — registry (metadata + link locations).
-- `./transcripts/` — per-project symlinks pointing into central storage.
+- `~/.transcriptor/data.json` — registry (video metadata).
+- `./transcripts/` — per-project real file copies of the central transcripts
+  (gitignored; regenerate anytime by re-running `transcriptor`).
 
 ## Configuration
 

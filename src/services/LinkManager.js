@@ -1,12 +1,17 @@
 const fs = require('fs-extra');
 const path = require('path');
 const validators = require('../utils/validators');
+const { logger } = require('../utils/Logger');
 
 /**
  * Link Manager Service
  *
- * Manages symbolic link operations between central transcript storage
- * and project-local directories. Implements FR-4, TR-9.
+ * Provides transcripts to project-local directories as real file copies
+ * of the central storage files (central storage remains the source of
+ * truth and cache). Implements FR-4, TR-9.
+ *
+ * Note: earlier versions created symbolic links; legacy symlinks found at
+ * the target location are transparently replaced by real copies.
  *
  * @class LinkManager
  */
@@ -29,14 +34,17 @@ class LinkManager {
   }
 
   /**
-   * Create symbolic link for transcript in project directory
+   * Copy transcript from central storage into project directory
    * Implements FR-4.1, TR-9 with cross-platform support
    * Supports metadata-based filenames
+   *
+   * Existing regular files (previous copies) and legacy symlinks at the
+   * target path are replaced with a fresh copy; directories are refused.
    *
    * @param {string} videoId - YouTube video identifier (11 chars)
    * @param {string} projectDir - Absolute path to project directory
    * @returns {Promise<Object>} Result with success, path, replaced flags
-   * @throws {Error} If validation fails or link creation fails
+   * @throws {Error} If validation fails or copy fails
    */
   async createLink(videoId, projectDir = process.cwd()) {
     // Security: Validate videoId format first
@@ -80,56 +88,44 @@ class LinkManager {
     const validation = await this.validateTarget(targetPath);
 
     if (!validation.canProceed) {
-      throw new Error(`Cannot create symlink: ${validation.message}\nPath: ${targetPath}`);
+      throw new Error(`Cannot create transcript copy: ${validation.message}\nPath: ${targetPath}`);
     }
 
-    // Log if overwriting existing symlink
-    if (validation.status === 'symlink' || validation.status === 'broken_symlink') {
-      console.log(`[Link] Replacing existing link: ${targetPath}`);
+    const replacing = validation.status !== 'none';
+    if (replacing) {
+      logger.verbose(`[Copy] Replacing existing ${validation.status}: ${targetPath}`);
     }
 
     try {
-      // fs-extra ensureSymlink handles platform differences and overwrites
-      // 'file' type ensures cross-platform compatibility per TR-9
-      await fs.ensureSymlink(sourcePath, targetPath, 'file');
-
-      // Track in registry AFTER successful link creation
-      await this._trackLink(videoId, targetPath);
+      // Remove any previous copy or legacy symlink, then copy fresh
+      if (replacing) {
+        await fs.remove(targetPath);
+      }
+      await fs.copy(sourcePath, targetPath);
 
       return {
         success: true,
         path: targetPath,
-        replaced: validation.status !== 'none',
+        replaced: replacing,
       };
     } catch (error) {
-      // Windows-specific guidance per TR-9 requirements
-      if (error.code === 'EPERM' && process.platform === 'win32') {
-        throw new Error(
-          'Symbolic link creation requires elevated privileges on Windows.\n' +
-            'Solutions:\n' +
-            '1. Enable Developer Mode (Settings > Update & Security > For Developers)\n' +
-            '2. Run terminal as Administrator\n' +
-            'See: https://docs.microsoft.com/en-us/windows/apps/get-started/enable-your-device-for-development'
-        );
-      }
-
       if (error.code === 'EINVAL') {
         throw new Error(
-          `Invalid path for symlink creation (${videoId}).\n` +
+          `Invalid path for transcript copy (${videoId}).\n` +
             `Source: ${sourcePath}\n` +
             `Target: ${targetPath}\n` +
-            'Path may contain unsupported characters, null bytes, or create circular reference.'
+            'Path may contain unsupported characters or null bytes.'
         );
       }
 
       // Platform-agnostic error
-      throw new Error(`Symlink creation failed for ${videoId}: ${error.message}`);
+      throw new Error(`Transcript copy failed for ${videoId}: ${error.message}`);
     }
   }
 
   /**
-   * Validate target path before link creation
-   * Detects conflicts and broken links
+   * Validate target path before copy creation
+   * Existing files and symlinks are replaceable; directories are not
    *
    * @param {string} targetPath - Absolute path to target location
    * @returns {Promise<Object>} Validation result with status and canProceed flag
@@ -142,48 +138,21 @@ class LinkManager {
     }
 
     try {
-      const exists = await fs.pathExists(targetPath);
-      if (!exists) {
-        return { status: 'none', canProceed: true };
-      }
-
       const stats = await fs.lstat(targetPath); // lstat doesn't follow symlinks
 
       if (stats.isSymbolicLink()) {
-        try {
-          const linkTarget = await fs.readlink(targetPath);
-
-          // Check if symlink is broken by trying to access the target
-          const targetExists = await fs.pathExists(targetPath); // This follows symlink
-
-          if (!targetExists) {
-            return {
-              status: 'broken_symlink',
-              canProceed: true,
-              message: 'Broken symlink will be replaced',
-              existing: linkTarget,
-            };
-          }
-
-          return {
-            status: 'symlink',
-            canProceed: true,
-            existing: linkTarget,
-            message: 'Valid symlink will be replaced if different source',
-          };
-        } catch (readlinkError) {
-          // Symlink exists but readlink failed (permission issue)
-          return {
-            status: 'broken_symlink',
-            canProceed: true,
-            message: `Symlink unreadable (${readlinkError.code}), will be replaced`,
-          };
-        }
+        // Legacy symlink from previous versions - replace with real copy
+        return {
+          status: 'symlink',
+          canProceed: true,
+          message: 'Legacy symlink will be replaced with a real copy',
+        };
       } else if (stats.isFile()) {
+        // Existing copy from a previous run - refresh it
         return {
           status: 'file',
-          canProceed: false,
-          message: 'Regular file exists at target path - manual intervention required',
+          canProceed: true,
+          message: 'Existing copy will be refreshed',
         };
       } else if (stats.isDirectory()) {
         return {
@@ -226,30 +195,12 @@ class LinkManager {
   }
 
   /**
-   * Track link in registry after successful creation (DEPRECATED in Task 11.4)
-   * UPDATED Task 11.4: Links are no longer tracked in registry - links array removed from schema
-   * Symbolic links are still created in ./transcripts but not tracked in data.json
+   * Remove single project-local transcript (copy or legacy symlink)
+   * Idempotent - succeeds if already deleted
    *
-   * @param {string} videoId - YouTube video identifier
-   * @param {string} linkPath - Path to created link
-   * @returns {Promise<void>}
-   * @private
-   */
-  async _trackLink(videoId, linkPath) {
-    // UPDATED Task 11.4: Links no longer tracked in registry
-    // Symbolic links are still created in ./transcripts but not tracked in data.json
-    // This method is now a no-op
-    const absolutePath = path.resolve(linkPath);
-    console.log(`[Link] Created (not tracked in registry): ${absolutePath}`);
-  }
-
-  /**
-   * Remove single symbolic link
-   * Idempotent - succeeds if link already deleted
-   *
-   * @param {string} linkPath - Absolute path to link
+   * @param {string} linkPath - Absolute path to copy/link
    * @returns {Promise<Object>} Result with success, path, skipped flags
-   * @throws {Error} If not a symlink or permission denied
+   * @throws {Error} If path is a directory or permission denied
    */
   async removeLink(linkPath) {
     // Security: Validate path is absolute
@@ -258,29 +209,28 @@ class LinkManager {
     }
 
     try {
-      // Verify it's actually a symlink before deletion (safety check)
+      // Only remove files and symlinks - never directories (safety check)
       const stats = await fs.lstat(linkPath);
 
-      if (!stats.isSymbolicLink()) {
-        throw new Error(`Path is not a symbolic link: ${linkPath}`);
+      if (!stats.isSymbolicLink() && !stats.isFile()) {
+        throw new Error(`Path is not a transcript copy or symlink: ${linkPath}`);
       }
 
       await fs.unlink(linkPath);
       return { success: true, path: linkPath };
     } catch (error) {
       if (error.code === 'ENOENT') {
-        // Link already removed, not an error (idempotent)
+        // Already removed, not an error (idempotent)
         return { success: true, path: linkPath, skipped: true };
       }
 
       if (error.code === 'EACCES' || error.code === 'EPERM') {
-        throw new Error(`Permission denied removing link: ${linkPath}`);
+        throw new Error(`Permission denied removing: ${linkPath}`);
       }
 
       if (error.code === 'EINVAL') {
         throw new Error(
-          `Invalid path for link removal: ${linkPath}. ` +
-            'Path may contain unsupported characters.'
+          `Invalid path for removal: ${linkPath}. Path may contain unsupported characters.`
         );
       }
 
@@ -290,7 +240,8 @@ class LinkManager {
 
   /**
    * Remove all tracked links for a video ID
-   * Updates registry to remove successfully deleted links
+   * Registry entries no longer track link locations (Task 11.4), so this
+   * is effectively a no-op kept for MaintenanceService compatibility
    *
    * @param {string} videoId - YouTube video identifier
    * @returns {Promise<Object>} Results with removed, skipped, errors counts
@@ -347,8 +298,8 @@ class LinkManager {
         await this.storage.saveRegistry(registry);
       } catch (saveError) {
         // Critical: Links removed but registry update failed
-        console.error(
-          `[Link] Links removed but registry update failed for ${videoId}: ${saveError.message}`
+        logger.error(
+          `[Copy] Copies removed but registry update failed for ${videoId}: ${saveError.message}`
         );
         results.registryUpdateFailed = true;
       }

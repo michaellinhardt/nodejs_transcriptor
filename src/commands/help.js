@@ -37,13 +37,17 @@ function helpCommand() {
 
   // Usage section
   console.log('USAGE:');
+  console.log('  transcriptor [urls...] [options]');
   console.log('  transcriptor [command] [options]\n');
 
   // Commands section (categorized)
   console.log('COMMANDS:\n');
   console.log('  Main Processing:');
   console.log('    transcriptor              Process youtube.md in current directory');
-  console.log('                              Creates transcripts/ folder with .md files\n');
+  console.log('    transcriptor <list>       Process YouTube URLs and/or 11-char video IDs');
+  console.log('                              given as arguments (comma- or space-separated,');
+  console.log('                              mixed freely; youtube.md is ignored)');
+  console.log('                              Copies transcript .md files into ./transcripts/\n');
 
   console.log('  Repository Inspection:');
   console.log('    transcriptor data         Display repository statistics');
@@ -60,22 +64,33 @@ function helpCommand() {
   // Examples section
   console.log('EXAMPLES:\n');
 
-  console.log('  1. Create youtube.md with YouTube URLs:');
-  console.log('     $ echo "https://www.youtube.com/watch?v=dQw4w9WgXcQ" > youtube.md');
-  console.log('     $ echo "https://youtu.be/jNQXAC9IVRw" >> youtube.md');
-  console.log('     $ transcriptor');
-  console.log('     → Creates ./transcripts/ with linked .md files\n');
+  console.log('  1. Process URLs/IDs directly from the command line:');
+  console.log('     $ transcriptor https://www.youtube.com/watch?v=dQw4w9WgXcQ,jNQXAC9IVRw');
+  console.log('     → One line per video: "cached|fetched transcripts/<file>.md"');
+  console.log('       (or "failed <input>: <error>")\n');
 
-  console.log('  2. View repository statistics:');
+  console.log('  2. Create youtube.md with YouTube URLs or video IDs:');
+  console.log('     $ echo "https://www.youtube.com/watch?v=dQw4w9WgXcQ" > youtube.md');
+  console.log('     $ echo "jNQXAC9IVRw" >> youtube.md');
+  console.log('     $ transcriptor');
+  console.log('     → Copies transcript .md files into ./transcripts/\n');
+
+  console.log('  3. View repository statistics:');
   console.log('     $ transcriptor data');
   console.log('     → Displays: total count, size, date range\n');
 
-  console.log('  3. Remove transcripts older than specific date:');
+  console.log('  4. Remove transcripts older than specific date:');
   console.log('     $ transcriptor clean 2024-06-01');
   console.log('     → Deletes transcripts added before 2024-06-01 (exclusive)\n');
 
-  console.log('  4. Display help information:');
+  console.log('  5. Display help information:');
   console.log('     $ transcriptor help\n');
+
+  // Output section
+  console.log('OUTPUT:\n');
+  console.log('  Default output is minimal (one line per video) for machine/AI use.');
+  console.log('  Use -v/--verbose for detailed operation logs and summaries.');
+  console.log('  Use -q/--quiet to suppress everything except errors.\n');
 
   // Configuration section
   console.log('CONFIGURATION:\n');
@@ -84,13 +99,13 @@ function helpCommand() {
   console.log('    Set in .env file or environment\n');
 
   console.log('  Input File:');
-  console.log('    youtube.md                List of YouTube URLs (one per line)');
+  console.log('    youtube.md                List of YouTube URLs or video IDs (one per line)');
   console.log('                              Both youtube.com and youtu.be formats supported');
   console.log('                              Comments (#) and blank lines ignored\n');
 
   console.log('  Storage Location:');
-  console.log('    ~/.transcriptor/          Centralized transcript repository');
-  console.log('    ./transcripts/            Project-local symbolic links\n');
+  console.log('    ~/.transcriptor/          Centralized transcript repository (cache)');
+  console.log('    ./transcripts/            Project-local transcript file copies\n');
 
   // Footer section
   console.log('For more information, see project documentation.');

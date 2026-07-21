@@ -3,6 +3,7 @@ const validators = require('../utils/validators');
 const LinkManager = require('./LinkManager');
 const ConsoleFormatter = require('../utils/ConsoleFormatter');
 const ResultFactory = require('../utils/ResultFactory');
+const { logger } = require('../utils/Logger');
 const { LOG_MESSAGES } = require('../utils/LogMessages');
 const {
   VIDEO_ID_LENGTH,
@@ -15,6 +16,10 @@ const {
  *
  * Orchestrates transcript acquisition with cache-first strategy
  * Implements FR-2.2, FR-2.3, FR-3.2, TR-6, TR-7, TR-25, BR-1
+ *
+ * Output contract: default mode emits exactly one line per video
+ * (`cached|fetched <relative-path>` on stdout, `failed <input>: <error>` on
+ * stderr); all diagnostic detail goes through logger.verbose
  *
  * @class TranscriptService
  */
@@ -44,18 +49,18 @@ class TranscriptService {
 
     this.storage = storageService;
     this.api = apiClient;
-    this.metadata = metadataService; // NEW DEPENDENCY
+    this.metadata = metadataService;
     this.linkManager = new LinkManager(storageService, pathResolver);
 
     // Statistics tracking
     this.stats = {
       cacheHits: 0,
       cacheMisses: 0,
-      linksCreated: 0,
-      linksFailed: 0,
-      metadataFailed: 0, // NEW STAT
-      metadataFetchDuration: 0, // NEW: Track metadata fetch time separately
-      transcriptFetchDuration: 0, // NEW: Track transcript fetch time
+      copiesCreated: 0,
+      copiesFailed: 0,
+      metadataFailed: 0,
+      metadataFetchDuration: 0,
+      transcriptFetchDuration: 0,
       startTime: null,
     };
   }
@@ -100,7 +105,7 @@ class TranscriptService {
         const transcriptFileExists = await this.storage.transcriptExists(trimmedId);
 
         if (!transcriptFileExists) {
-          console.warn(LOG_MESSAGES.CACHE_ORPHANED(trimmedId));
+          logger.verbose(LOG_MESSAGES.CACHE_ORPHANED(trimmedId));
           isCachedAndValid = false;
         } else {
           isCachedAndValid = true;
@@ -110,16 +115,16 @@ class TranscriptService {
       // Update statistics
       if (isCachedAndValid) {
         this.stats.cacheHits++;
-        console.log(LOG_MESSAGES.CACHE_HIT_COUNT(trimmedId, this.stats.cacheHits));
+        logger.verbose(LOG_MESSAGES.CACHE_HIT_COUNT(trimmedId, this.stats.cacheHits));
       } else {
         this.stats.cacheMisses++;
-        console.log(LOG_MESSAGES.CACHE_MISS_COUNT(trimmedId, this.stats.cacheMisses));
+        logger.verbose(LOG_MESSAGES.CACHE_MISS_COUNT(trimmedId, this.stats.cacheMisses));
       }
 
       return isCachedAndValid;
     } catch (error) {
       // Cache check failure should not block processing
-      console.error(LOG_MESSAGES.CACHE_CHECK_FAILED(trimmedId), error.message);
+      logger.verbose(`${LOG_MESSAGES.CACHE_CHECK_FAILED(trimmedId)} ${error.message}`);
       // Conservative approach: assume not cached to trigger fetch
       return false;
     }
@@ -152,27 +157,29 @@ class TranscriptService {
 
     if (cached) {
       // Retrieve from central storage
-      console.log(LOG_MESSAGES.TRANSCRIPT_USING_CACHED(trimmedId));
+      logger.verbose(LOG_MESSAGES.TRANSCRIPT_USING_CACHED(trimmedId));
 
       try {
         const text = await this.storage.readTranscript(trimmedId);
 
         // Validate cached content (readTranscript already checks empty, but defensive)
         if (!text || text.trim() === '') {
-          console.warn(LOG_MESSAGES.TRANSCRIPT_EMPTY_CACHED(trimmedId));
+          logger.verbose(LOG_MESSAGES.TRANSCRIPT_EMPTY_CACHED(trimmedId));
           // Fall through to API fetch
         } else {
           return text.trim();
         }
       } catch (error) {
         // Cache read failure - refetch from API
-        console.warn(LOG_MESSAGES.TRANSCRIPT_READ_FAILED(trimmedId), error.message, '- refetching');
+        logger.verbose(
+          `${LOG_MESSAGES.TRANSCRIPT_READ_FAILED(trimmedId)} ${error.message} - refetching`
+        );
         // Fall through to API fetch
       }
     }
 
     // Cache miss or invalid cache - fetch from API
-    console.log(LOG_MESSAGES.TRANSCRIPT_FETCHING(trimmedId));
+    logger.verbose(LOG_MESSAGES.TRANSCRIPT_FETCHING(trimmedId));
     const text = await this.api.fetchTranscript(trimmedUrl);
 
     // Persist immediately per FR-2.3
@@ -192,13 +199,13 @@ class TranscriptService {
    * @throws {Error} If save fails
    */
   async saveTranscript(videoId, text) {
-    console.log(LOG_MESSAGES.TRANSCRIPT_SAVING(videoId));
+    logger.verbose(LOG_MESSAGES.TRANSCRIPT_SAVING(videoId));
 
     try {
       await this.storage.saveTranscript(videoId, text);
-      console.log(LOG_MESSAGES.TRANSCRIPT_SAVED(videoId));
+      logger.verbose(LOG_MESSAGES.TRANSCRIPT_SAVED(videoId));
     } catch (error) {
-      console.error(LOG_MESSAGES.TRANSCRIPT_SAVE_FAILED(videoId), error.message);
+      logger.verbose(`${LOG_MESSAGES.TRANSCRIPT_SAVE_FAILED(videoId)} ${error.message}`);
       throw new Error(`Failed to save transcript ${videoId}: ${error.message}`);
     }
   }
@@ -213,7 +220,7 @@ class TranscriptService {
    * @throws {Error} If registry update fails
    */
   async registerTranscript(videoId, metadata) {
-    console.log(LOG_MESSAGES.TRANSCRIPT_REGISTERING(videoId));
+    logger.verbose(LOG_MESSAGES.TRANSCRIPT_REGISTERING(videoId));
 
     try {
       // Load current registry
@@ -225,7 +232,6 @@ class TranscriptService {
 
       // Create or update entry
       if (!registry[videoId]) {
-        // UPDATED Task 11.4: Removed links array from registry structure
         // New entry - initialize with date and metadata
         registry[videoId] = {
           date_added: dateAdded,
@@ -233,21 +239,21 @@ class TranscriptService {
           title: metadata && metadata.title ? metadata.title : '',
         };
 
-        console.log(LOG_MESSAGES.TRANSCRIPT_ENTRY_CREATED(videoId));
+        logger.verbose(LOG_MESSAGES.TRANSCRIPT_ENTRY_CREATED(videoId));
       } else {
         // Existing entry - update metadata if provided (metadata may change over time)
         if (metadata && metadata.channel && metadata.title) {
           registry[videoId].channel = metadata.channel;
           registry[videoId].title = metadata.title;
         }
-        console.log(LOG_MESSAGES.TRANSCRIPT_ENTRY_EXISTS(videoId));
+        logger.verbose(LOG_MESSAGES.TRANSCRIPT_ENTRY_EXISTS(videoId));
       }
 
       // Save updated registry atomically (TR-8, TR-16)
       await this.storage.saveRegistry(registry);
-      console.log(LOG_MESSAGES.TRANSCRIPT_REGISTERED(videoId));
+      logger.verbose(LOG_MESSAGES.TRANSCRIPT_REGISTERED(videoId));
     } catch (error) {
-      console.error(LOG_MESSAGES.TRANSCRIPT_REGISTER_FAILED(videoId), error.message);
+      logger.verbose(`${LOG_MESSAGES.TRANSCRIPT_REGISTER_FAILED(videoId)} ${error.message}`);
       throw new Error(`Failed to register transcript ${videoId}: ${error.message}`);
     }
   }
@@ -285,7 +291,7 @@ class TranscriptService {
   }
 
   /**
-   * Display cache statistics summary
+   * Display cache statistics summary (verbose mode only)
    * Call at end of processing run
    */
   displayCacheStats() {
@@ -326,7 +332,7 @@ class TranscriptService {
             // CRITICAL: Metadata fetch failures should never propagate
             // Already handled internally, but defensive catch
             this.stats.metadataFailed++;
-            console.warn(`[TranscriptService] Metadata fetch error caught: ${error.message}`);
+            logger.verbose(`[TranscriptService] Metadata fetch error caught: ${error.message}`);
             return { channel: 'Unknown Channel', title: 'Unknown Title' };
           }),
       ]);
@@ -343,7 +349,7 @@ class TranscriptService {
     } catch (error) {
       // If transcript fetch fails, propagate error (fatal)
       // This catch only triggers if transcript API fails
-      console.error(
+      logger.verbose(
         `[TranscriptService] Transcript fetch failed for ${videoId}: ${error.message}`
       );
       throw error;
@@ -365,10 +371,10 @@ class TranscriptService {
 
         // Defensive: Validate content not empty
         if (!transcript || transcript.trim() === '') {
-          console.warn(LOG_MESSAGES.TRANSCRIPT_EMPTY_CACHED(videoId));
+          logger.verbose(LOG_MESSAGES.TRANSCRIPT_EMPTY_CACHED(videoId));
           // Fall through to API fetch
         } else {
-          console.log(LOG_MESSAGES.CACHE_HIT(videoId));
+          logger.verbose(LOG_MESSAGES.CACHE_HIT(videoId));
           // For cached transcripts, extract metadata from file header if present
           // Otherwise use fallback values (backward compatibility)
           const metadata = this._extractMetadataFromTranscript(transcript);
@@ -376,7 +382,9 @@ class TranscriptService {
         }
       } catch (error) {
         // Cache read failure - log and refetch from API
-        console.warn(LOG_MESSAGES.TRANSCRIPT_READ_FAILED(videoId), error.message, '- refetching');
+        logger.verbose(
+          `${LOG_MESSAGES.TRANSCRIPT_READ_FAILED(videoId)} ${error.message} - refetching`
+        );
         // Fall through to API fetch
       }
     }
@@ -388,7 +396,7 @@ class TranscriptService {
     const { transcript, metadata } = await this._fetchTranscriptAndMetadata(videoId, videoUrl);
     await this.storage.saveTranscript(videoId, transcript, metadata);
     await this.registerTranscript(videoId, metadata);
-    console.log(LOG_MESSAGES.FETCH_SAVED(videoId));
+    logger.verbose(LOG_MESSAGES.FETCH_SAVED(videoId));
 
     return { transcript, metadata, wasCached: false };
   }
@@ -417,18 +425,18 @@ class TranscriptService {
   }
 
   /**
-   * Process video: fetch transcript and create symbolic link
+   * Process video: fetch transcript and copy it into the project directory
    * Implements FR-2, FR-4, TR-7, TR-25 processing workflow with metadata
    *
    * Step 1: Cache check (FR-2.2, BR-1)
    * Step 2: Fetch from API if needed (FR-2.1, FR-2.2 parallel fetch)
    * Step 3: Persist immediately (FR-2.3, FR-9.1, FR-11 with metadata header)
-   * Step 4: Create link (FR-4)
+   * Step 4: Copy into project transcripts/ (FR-4)
    *
    * @param {string} videoId - YouTube video identifier (11 chars)
    * @param {string} videoUrl - Full YouTube URL for API
-   * @param {string} projectDir - Project directory for symlink (defaults to cwd)
-   * @returns {Promise<Object>} Processing result with success, videoId, cached, linked flags
+   * @param {string} projectDir - Project directory for the copy (defaults to cwd)
+   * @returns {Promise<Object>} Processing result with success, videoId, cached, copied flags
    * @throws {Error} If videoId invalid or transcript fetch fails
    */
   async processVideo(videoId, videoUrl, projectDir = process.cwd()) {
@@ -439,32 +447,32 @@ class TranscriptService {
     // Step 1-3: Get or fetch transcript with metadata
     const { wasCached, metadata } = await this._getOrFetchTranscript(videoId, videoUrl);
 
-    // Step 4: Create link (metadata used for filename by LinkManager)
-    const linkResult = await this.linkManager.createLink(videoId, absoluteProjectDir);
-    console.log(LOG_MESSAGES.LINK_CREATED(linkResult.path));
-    this.stats.linksCreated++;
+    // Step 4: Copy into project directory (metadata used for filename)
+    const copyResult = await this.linkManager.createLink(videoId, absoluteProjectDir);
+    logger.verbose(LOG_MESSAGES.COPY_CREATED(copyResult.path));
+    this.stats.copiesCreated++;
 
     return ResultFactory.createProcessVideoResult({
       success: true,
       videoId,
       cached: wasCached,
-      linked: linkResult.success,
-      linkPath: linkResult.path,
-      replaced: linkResult.replaced,
+      copied: copyResult.success,
+      copyPath: copyResult.path,
+      replaced: copyResult.replaced,
       metadata: metadata,
     });
   }
 
   /**
-   * Display processing statistics summary
-   * Includes cache performance and link creation metrics
+   * Display processing statistics summary (verbose mode only)
+   * Includes cache performance and copy creation metrics
    */
   displayStats() {
     const cacheStats = this.getCacheStats();
     const formatted = {
       ...ConsoleFormatter.formatStats(cacheStats),
-      'Links created': this.stats.linksCreated,
-      'Links failed': this.stats.linksFailed,
+      'Copies created': this.stats.copiesCreated,
+      'Copies failed': this.stats.copiesFailed,
     };
     ConsoleFormatter.displayBox('Processing Summary', formatted);
   }
@@ -506,99 +514,106 @@ class TranscriptService {
   }
 
   /**
-   * Process single URL in batch context
+   * Process single resolved item in batch context
    * @private
+   * @param {{input: string, videoId: string, url: string}} item - Resolved input
+   * @param {string} projectDir - Absolute project directory
    */
-  async _processSingleUrl(url, projectDir) {
-    const videoId = this.extractVideoId(url);
-    console.log(LOG_MESSAGES.PROCESS_START(videoId, url));
+  async _processSingleItem(item, projectDir) {
+    logger.verbose(LOG_MESSAGES.PROCESS_START(item.videoId, item.input));
 
-    const wasCached = await this.isCached(videoId);
-    const result = await this.processVideo(videoId, url, projectDir);
+    const result = await this.processVideo(item.videoId, item.url, projectDir);
 
-    console.log(LOG_MESSAGES.PROCESS_SUCCESS(videoId, wasCached, result.linked));
+    logger.verbose(LOG_MESSAGES.PROCESS_SUCCESS(item.videoId, result.cached, result.copied));
 
     return {
       success: true,
-      wasCached,
-      linked: result.linked,
+      wasCached: result.cached,
+      copied: result.copied,
+      path: result.copyPath,
     };
   }
 
   /**
-   * Aggregate single URL result into batch results
+   * Aggregate single item result into batch results
    * @private
    */
-  _aggregateBatchResult(results, urlResult) {
+  _aggregateBatchResult(results, itemResult) {
     results.processed++;
 
-    if (urlResult.wasCached) {
+    if (itemResult.wasCached) {
       results.cached++;
     } else {
       results.fetched++;
     }
 
-    if (urlResult.linked) {
-      results.linked++;
+    if (itemResult.copied) {
+      results.copied++;
     }
   }
 
   /**
-   * Display batch processing summary
+   * Display batch processing summary (verbose mode only)
    * @private
    */
-  _displayBatchSummary(totalUrls, results) {
-    const formatted = ConsoleFormatter.formatBatchResults(results, totalUrls);
+  _displayBatchSummary(totalItems, results) {
+    const formatted = ConsoleFormatter.formatBatchResults(results, totalItems);
     ConsoleFormatter.displayBox('Batch Processing Complete', formatted);
 
     if (results.errors.length > 0) {
-      console.log('Errors:');
+      logger.verbose('Errors:');
       results.errors.forEach((errorEntry, errorIndex) => {
-        const errorNumber = errorIndex + 1;
-        console.log(`  ${errorNumber}. ${errorEntry.url}`);
-        console.log(`     ${errorEntry.error}`);
+        logger.verbose(`  ${errorIndex + 1}. ${errorEntry.url}`);
+        logger.verbose(`     ${errorEntry.error}`);
       });
-      console.log();
     }
   }
 
   /**
-   * Process multiple video URLs from input file
+   * Process multiple resolved video inputs
    * Implements FR-1.1, FR-2.3, TR-7 complete workflow
    *
-   * @param {string[]} videoUrls - Array of YouTube URLs
-   * @param {string} projectDir - Target directory for links (defaults to cwd)
+   * Emits the per-video result lines that form the default CLI output:
+   * `cached|fetched <relative-path>` (stdout) or `failed <input>: <error>` (stderr)
+   *
+   * @param {Array<{input: string, videoId: string, url: string}>} items - Resolved inputs
+   * @param {string} projectDir - Target directory for copies (defaults to cwd)
    * @returns {Promise<Object>} Batch results with success/failure counts
    */
-  async processBatch(videoUrls, projectDir = process.cwd()) {
+  async processBatch(items, projectDir = process.cwd()) {
     // Guard: Validate inputs
-    if (!Array.isArray(videoUrls)) {
-      throw new Error('videoUrls must be an array');
+    if (!Array.isArray(items)) {
+      throw new Error('items must be an array');
     }
 
-    if (videoUrls.length === 0) {
-      console.log(LOG_MESSAGES.PROCESS_NO_URLS);
+    if (items.length === 0) {
+      logger.verbose(LOG_MESSAGES.PROCESS_NO_URLS);
       return ResultFactory.createEmptyBatchResults();
     }
 
     const results = ResultFactory.createEmptyBatchResults();
     const absoluteProjectDir = path.resolve(projectDir);
 
-    console.log(LOG_MESSAGES.BATCH_START(videoUrls.length));
-    console.log(LOG_MESSAGES.BATCH_PROJECT_DIR(absoluteProjectDir));
+    logger.verbose(LOG_MESSAGES.BATCH_START(items.length));
+    logger.verbose(LOG_MESSAGES.BATCH_PROJECT_DIR(absoluteProjectDir));
 
     // Sequential processing per BR-2
-    for (const url of videoUrls) {
+    for (const item of items) {
       try {
-        const urlResult = await this._processSingleUrl(url, absoluteProjectDir);
-        this._aggregateBatchResult(results, urlResult);
+        const itemResult = await this._processSingleItem(item, absoluteProjectDir);
+        this._aggregateBatchResult(results, itemResult);
+
+        // Default-mode output: one line per video (FR-8.1 minimal output)
+        const relativePath = path.relative(process.cwd(), itemResult.path) || itemResult.path;
+        logger.info(`${itemResult.wasCached ? 'cached' : 'fetched'} ${relativePath}`);
       } catch (error) {
-        ResultFactory.addBatchError(results, url, error.message);
-        console.error(LOG_MESSAGES.PROCESS_FAILED(url, error.message));
+        ResultFactory.addBatchError(results, item.input, error.message);
+        logger.error(`failed ${item.input}: ${error.message}`);
+        logger.verbose(LOG_MESSAGES.PROCESS_FAILED(item.input, error.message));
       }
     }
 
-    this._displayBatchSummary(videoUrls.length, results);
+    this._displayBatchSummary(items.length, results);
 
     return results;
   }

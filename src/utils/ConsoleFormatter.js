@@ -1,3 +1,5 @@
+const { logger } = require('./Logger');
+
 /**
  * Console Formatter Utility
  * Provides consistent console output formatting across the application
@@ -7,11 +9,15 @@
 class ConsoleFormatter {
   /**
    * Display formatted box with title and content
+   * Verbose-only: summary boxes are diagnostic detail, suppressed in default mode
    * @param {string} title - Box title
    * @param {Object} content - Key-value pairs to display
    * @param {number} width - Box width in characters
    */
   static displayBox(title, content, width = 50) {
+    if (!logger.isVerbose()) {
+      return;
+    }
     // Guard: Validate inputs
     if (!title || typeof title !== 'string') {
       title = 'Unknown';
@@ -78,7 +84,7 @@ class ConsoleFormatter {
       Processed: results.processed ?? 0,
       'From cache': results.cached ?? 0,
       'Fetched new': results.fetched ?? 0,
-      'Links created': results.linked ?? 0,
+      'Copies created': results.copied ?? 0,
       Failed: results.failed ?? 0,
     };
   }

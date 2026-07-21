@@ -97,8 +97,6 @@ class RegistryCache {
       date: registry[id].date_added,
       channel: registry[id].channel,
       title: registry[id].title,
-      links: registry[id].links,
-      linkCount: registry[id].links.length,
     }));
 
     this.dirty = false;
@@ -207,12 +205,12 @@ class RegistryCache {
 
     // Check metadata cache
     if (this.metadata && !this.dirty) {
-      return this.metadata.some(m => m.id === videoId);
+      return this.metadata.some((m) => m.id === videoId);
     }
 
     // Fallback to loading metadata
     const metadata = await this.loadMetadata(loadRegistryFn);
-    return metadata.some(m => m.id === videoId);
+    return metadata.some((m) => m.id === videoId);
   }
 
   /**
@@ -227,7 +225,7 @@ class RegistryCache {
       metadataCount: this.metadata ? this.metadata.length : 0,
       dirty: this.dirty,
       isWriting: this.isWriting,
-      estimatedMemoryUsageMB: this.estimateMemoryUsage()
+      estimatedMemoryUsageMB: this.estimateMemoryUsage(),
     };
   }
 

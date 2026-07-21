@@ -8,30 +8,39 @@ const TranscriptService = require('../services/TranscriptService');
 const LinkManager = require('../services/LinkManager');
 const MaintenanceService = require('../services/MaintenanceService');
 const pathResolver = require('../utils/pathResolver');
+const { logger } = require('../utils/Logger');
+const {
+  VIDEO_ID_LENGTH,
+  VIDEO_ID_PATTERN,
+  YOUTUBE_URL_PATTERNS,
+} = require('../utils/YouTubeConstants');
 
 /**
  * Process Command Handler
  *
  * Implements FR-8.1 main command, TR-1 processing pipeline
  *
- * Workflow:
- * 1. Validate youtube.md exists (FR-1.2)
- * 2. Read and parse URLs (FR-1.1)
- * 3. Deduplicate URLs (business logic)
- * 4. Delegate to TranscriptService.processBatch()
- * 5. Report results
+ * Input sources (mutually exclusive):
+ * - CLI arguments: YouTube URLs and/or bare 11-char video IDs, comma- or
+ *   space-separated, mixed freely (e.g. `transcriptor URL,ID,URL`)
+ * - youtube.md in the current directory (used when no arguments given)
+ *
+ * Output contract (AI-friendly): default mode prints exactly one line per
+ * video - `cached|fetched <relative-path>` or `failed <input>: <error>`.
+ * All other detail is verbose-only (-v); -q suppresses success lines too.
  *
  * Security considerations (TR-13, Security):
  * - Validate file size before reading (max 10MB)
- * - Sanitize URLs before logging
+ * - Sanitize inputs before logging
  * - Use absolute paths to prevent traversal attacks
  * - Validate video ID format before processing
  *
+ * @param {string[]} cliArgs - Raw positional CLI arguments (may be empty)
  * @returns {Promise<Object>} Result object with success status
  */
-async function processCommand() {
+async function processCommand(cliArgs = []) {
   try {
-    console.log('\n=== Processing YouTube Transcripts ===\n');
+    logger.verbose('=== Processing YouTube Transcripts ===');
 
     // Initialize dependencies
     const storageService = new StorageService(pathResolver);
@@ -50,45 +59,13 @@ async function processCommand() {
     const metadataService = new MetadataService();
 
     // Auto-maintenance (implements FR-7.1, TR-14)
-    // Initialize LinkManager (required by MaintenanceService)
     const linkManager = new LinkManager(storageService, pathResolver);
-
-    // Initialize MaintenanceService
     const maintenanceService = new MaintenanceService(storageService, linkManager);
 
-    // Run integrity validation before processing URLs
-    console.log('[Maintenance] Running integrity validation...');
+    // Run integrity validation before processing inputs
+    logger.verbose('[Maintenance] Running integrity validation...');
     const validationResults = await maintenanceService.validateIntegrity();
-
-    // CONDITIONAL OUTPUT: Display validation results only if cleanup occurred or errors found
-    // This keeps output clean for healthy registries
-    if (validationResults.orphaned > 0 || validationResults.errors.length > 0) {
-      console.log('[Maintenance] Validation complete:');
-      console.log(`  Entries checked: ${validationResults.checked}`);
-      console.log(`  Orphans removed: ${validationResults.orphaned}`);
-
-      // BUG PREVENTION: Check if fields exist before displaying
-      if (validationResults.linksRemoved > 0) {
-        console.log(`  Links removed: ${validationResults.linksRemoved}`);
-      }
-      if (validationResults.linksFailed > 0) {
-        console.log(`  Links failed to remove: ${validationResults.linksFailed}`);
-      }
-      if (validationResults.errors.length > 0) {
-        console.log(`  Errors encountered: ${validationResults.errors.length}`);
-        // Optionally show first few errors for debugging
-        if (process.env.DEBUG) {
-          console.log('  First errors:');
-          validationResults.errors.slice(0, 3).forEach((err) => {
-            console.log(`    ${err.videoId}: ${err.error}`);
-          });
-        }
-      }
-      console.log('');
-    } else {
-      // Quiet success - no output needed for clean registries
-      console.log('[Maintenance] Registry validation passed\n');
-    }
+    reportValidationResults(validationResults);
 
     const transcriptService = new TranscriptService(
       storageService,
@@ -97,66 +74,131 @@ async function processCommand() {
       pathResolver
     );
 
-    // Step 1: Validate file exists
-    const inputFile = await validateInputFile();
-    if (!inputFile) {
-      // Help already displayed
+    // Step 1: Collect raw inputs from CLI arguments or youtube.md
+    const { rawInputs, source } = await collectInputs(cliArgs);
+    if (rawInputs === null) {
+      // youtube.md missing and no arguments - already reported
+      process.exitCode = 1;
       return { success: false, reason: 'missing_file' };
     }
 
-    // Step 2: Read and parse URLs
-    const content = await readInputFile(inputFile);
-    const urls = parseUrls(content);
+    // Step 2: Resolve each input to a video ID + canonical URL
+    const { items, invalid } = resolveInputs(rawInputs);
 
-    console.log(`Found ${urls.length} URL${urls.length !== 1 ? 's' : ''} in youtube.md`);
+    // Unresolvable inputs get a failed line but never abort the batch (FR-10.1)
+    for (const badInput of invalid) {
+      logger.error(`failed ${sanitizeForLog(badInput)}: not a valid YouTube URL or video ID`);
+    }
 
-    const uniqueUrls = deduplicateUrls(urls);
+    const uniqueItems = deduplicateItems(items);
 
-    if (uniqueUrls.length === 0) {
-      console.log('\nNo valid YouTube URLs found in youtube.md');
-      console.log('Please add YouTube URLs (one per line) and try again.\n');
+    if (uniqueItems.length === 0 && invalid.length === 0) {
+      logger.error(
+        source === 'args'
+          ? 'No valid YouTube URLs or video IDs provided'
+          : 'No valid YouTube URLs or video IDs found in youtube.md'
+      );
+      process.exitCode = 1;
       return { success: false, reason: 'no_urls' };
     }
 
-    // Step 3: Process URLs
-    const results = await processUrls(transcriptService, uniqueUrls);
+    // Step 3: Process resolved items
+    let results = null;
+    if (uniqueItems.length > 0) {
+      results = await processItems(transcriptService, uniqueItems);
+    }
 
-    // Step 4: Display results
-    displayResults(results, uniqueUrls.length);
+    // Step 4: Display verbose summary (per-video lines already emitted)
+    displayResults(results, uniqueItems.length);
 
-    return { success: true, results };
+    const succeeded = results ? results.processed : 0;
+    if (succeeded === 0) {
+      // Every input failed (or was invalid) - signal failure to callers
+      process.exitCode = 1;
+    }
+
+    return { success: succeeded > 0, results };
   } catch (error) {
-    console.error('\nError processing transcripts:', error.message);
+    logger.error(`Error processing transcripts: ${error.message}`);
 
     // Show stack trace for debugging
     if (process.env.DEBUG) {
-      console.error('\nStack trace:');
-      console.error(error.stack);
+      logger.error('Stack trace:');
+      logger.error(error.stack);
     }
 
+    process.exitCode = 1;
     return { success: false, error: error.message };
   }
 }
 
 /**
- * Validate youtube.md file exists
- * Implements FR-1.2 help display when missing
+ * Report maintenance validation results (verbose-only detail)
+ * Implements FR-7.1, TR-14 reporting
  *
- * Security: Uses absolute path, validates file size
- * @returns {Promise<string|null>} File path or null if missing
+ * @param {Object} validationResults - Results from MaintenanceService
  */
-async function validateInputFile() {
+function reportValidationResults(validationResults) {
+  if (validationResults.orphaned > 0 || validationResults.errors.length > 0) {
+    logger.verbose('[Maintenance] Validation complete:');
+    logger.verbose(`  Entries checked: ${validationResults.checked}`);
+    logger.verbose(`  Orphans removed: ${validationResults.orphaned}`);
+
+    if (validationResults.linksRemoved > 0) {
+      logger.verbose(`  Copies removed: ${validationResults.linksRemoved}`);
+    }
+    if (validationResults.linksFailed > 0) {
+      logger.verbose(`  Copies failed to remove: ${validationResults.linksFailed}`);
+    }
+    if (validationResults.errors.length > 0) {
+      logger.verbose(`  Errors encountered: ${validationResults.errors.length}`);
+      if (process.env.DEBUG) {
+        logger.verbose('  First errors:');
+        validationResults.errors.slice(0, 3).forEach((err) => {
+          logger.verbose(`    ${err.videoId}: ${err.error}`);
+        });
+      }
+    }
+  } else {
+    logger.verbose('[Maintenance] Registry validation passed');
+  }
+}
+
+/**
+ * Collect raw inputs from CLI arguments or youtube.md
+ * Implements FR-1.1 URL input processing, FR-1.2 missing-file handling
+ *
+ * @param {string[]} cliArgs - Raw positional CLI arguments
+ * @returns {Promise<{rawInputs: string[]|null, source: string}>}
+ */
+async function collectInputs(cliArgs) {
+  // CLI arguments take precedence: comma- and/or space-separated list
+  if (Array.isArray(cliArgs) && cliArgs.length > 0) {
+    const rawInputs = cliArgs
+      .flatMap((arg) => String(arg).split(','))
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+
+    logger.verbose(`Found ${rawInputs.length} input(s) in command arguments`);
+    return { rawInputs, source: 'args' };
+  }
+
+  // Fallback: youtube.md in current directory
   const inputFile = path.join(process.cwd(), 'youtube.md');
 
   // NOTE: path.join() with static filename is inherently safe
   // No traversal check needed - inputFile is always cwd/youtube.md
-
   const exists = await fs.pathExists(inputFile);
 
   if (!exists) {
-    console.error('Error: youtube.md not found in current directory\n');
-    displayHelp();
-    return null;
+    logger.error('Error: youtube.md not found and no URLs provided');
+    logger.error(
+      "Usage: transcriptor [urls...]  (YouTube URLs or video IDs, comma-separated; see 'transcriptor help')"
+    );
+    if (logger.isVerbose()) {
+      displayHelp();
+    }
+    return { rawInputs: null, source: 'file' };
   }
 
   // Security: Validate file size before reading (prevent memory exhaustion)
@@ -169,7 +211,14 @@ async function validateInputFile() {
     );
   }
 
-  return inputFile;
+  const content = await readInputFile(inputFile);
+  const rawInputs = parseInputLines(content);
+
+  logger.verbose(
+    `Found ${rawInputs.length} entr${rawInputs.length !== 1 ? 'ies' : 'y'} in youtube.md`
+  );
+
+  return { rawInputs, source: 'file' };
 }
 
 /**
@@ -204,80 +253,104 @@ async function readInputFile(filepath) {
 }
 
 /**
- * Parse URLs from file content
- * Implements FR-1.1 URL extraction and validation
+ * Parse candidate inputs from youtube.md content
+ * Implements FR-1.1 - keeps every non-empty, non-comment line;
+ * validity is decided later by resolveInputs()
  *
  * @param {string} content - File content
- * @returns {string[]} Array of valid YouTube URLs
+ * @returns {string[]} Array of candidate inputs (URLs or video IDs)
  */
-function parseUrls(content) {
+function parseInputLines(content) {
   // Handle both Unix (LF) and Windows (CRLF) line endings
-  const lines = content.split(/\r?\n/);
-  const urls = [];
+  return content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'));
+}
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+/**
+ * Resolve raw inputs into processable items
+ * Accepts full YouTube URLs (watch, youtu.be, embed, /v/) and bare
+ * 11-character video IDs; anything else lands in `invalid`
+ *
+ * @param {string[]} rawInputs - Candidate inputs
+ * @returns {{items: Array<{input: string, videoId: string, url: string}>, invalid: string[]}}
+ */
+function resolveInputs(rawInputs) {
+  const items = [];
+  const invalid = [];
 
-    // Skip empty lines and comments
-    if (trimmed === '' || trimmed.startsWith('#')) {
+  for (const input of rawInputs) {
+    // Bare video ID per TR-5 specification
+    if (input.length === VIDEO_ID_LENGTH && VIDEO_ID_PATTERN.test(input)) {
+      items.push({
+        input,
+        videoId: input,
+        url: `https://www.youtube.com/watch?v=${input}`,
+      });
       continue;
     }
 
-    // FR-1.1: Basic YouTube URL validation
-    // Accept both youtube.com and youtu.be formats
-    if (isYouTubeUrl(trimmed)) {
-      urls.push(trimmed);
+    const videoId = extractVideoIdFromUrl(input);
+    if (videoId) {
+      items.push({ input, videoId, url: input });
     } else {
-      // Skip invalid URLs with sanitized logging (prevent log injection)
-      const sanitized = sanitizeForLog(trimmed);
-      console.log(`Skipping invalid URL: ${sanitized}`);
+      invalid.push(input);
     }
   }
 
-  return urls;
+  return { items, invalid };
 }
 
 /**
- * Check if string is a valid YouTube URL
- * @param {string} url - URL to validate
- * @returns {boolean} True if valid YouTube URL
+ * Extract a valid video ID from a YouTube URL, or null
+ * Implements TR-5 URL parsing algorithm (non-throwing variant)
+ *
+ * @param {string} url - Candidate URL
+ * @returns {string|null} Video ID or null when not a valid YouTube URL
  */
-function isYouTubeUrl(url) {
+function extractVideoIdFromUrl(url) {
   // Security: Basic format validation before processing
   if (typeof url !== 'string' || url.length === 0 || url.length > 2048) {
-    return false;
+    return null;
   }
 
-  // Accept both youtube.com and youtu.be formats
-  return url.includes('youtube.com/watch?v=') || url.includes('youtu.be/');
+  for (const pattern of Object.values(YOUTUBE_URL_PATTERNS)) {
+    const match = url.match(pattern);
+    if (match && match[1]) {
+      const videoId = match[1];
+      if (videoId.length === VIDEO_ID_LENGTH && VIDEO_ID_PATTERN.test(videoId)) {
+        return videoId;
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
- * Remove duplicate URLs while preserving order
- * Implements business logic for efficient processing
+ * Remove duplicate items by video ID while preserving order
+ * An ID and a URL of the same video count as one input
  *
- * @param {string[]} urls - Array of URLs
- * @returns {string[]} Deduplicated URLs
+ * @param {Array<{input: string, videoId: string, url: string}>} items - Resolved items
+ * @returns {Array<{input: string, videoId: string, url: string}>} Deduplicated items
  */
-function deduplicateUrls(urls) {
+function deduplicateItems(items) {
   const seen = new Set();
   const unique = [];
 
-  for (const url of urls) {
-    if (!seen.has(url)) {
-      seen.add(url);
-      unique.push(url);
+  for (const item of items) {
+    if (!seen.has(item.videoId)) {
+      seen.add(item.videoId);
+      unique.push(item);
     } else {
-      // Sanitize URL for logging
-      const sanitized = sanitizeForLog(url);
-      console.log(`Skipping duplicate URL: ${sanitized}`);
+      logger.verbose(`Skipping duplicate input: ${sanitizeForLog(item.input)}`);
     }
   }
 
-  if (urls.length !== unique.length) {
-    console.log(
-      `Removed ${urls.length - unique.length} duplicate URL${urls.length - unique.length !== 1 ? 's' : ''}`
-    );
+  if (items.length !== unique.length) {
+    const removed = items.length - unique.length;
+    logger.verbose(`Removed ${removed} duplicate input${removed !== 1 ? 's' : ''}`);
   }
 
   return unique;
@@ -299,21 +372,15 @@ function sanitizeForLog(str) {
 }
 
 /**
- * Process URLs through TranscriptService
+ * Process resolved items through TranscriptService
  * Implements TR-7 transcript processing workflow via delegation
  *
  * @param {TranscriptService} transcriptService - Service instance
- * @param {string[]} urls - Deduplicated YouTube URLs
+ * @param {Array<{input: string, videoId: string, url: string}>} items - Deduplicated items
  * @param {string} projectDir - Project directory (defaults to cwd)
  * @returns {Promise<Object>} Batch processing results
  */
-async function processUrls(transcriptService, urls, projectDir = process.cwd()) {
-  // Validate inputs
-  if (!urls || urls.length === 0) {
-    console.log('No URLs to process');
-    return null;
-  }
-
+async function processItems(transcriptService, items, projectDir = process.cwd()) {
   // Ensure transcripts directory exists
   const transcriptsDir = path.join(projectDir, 'transcripts');
 
@@ -327,58 +394,39 @@ async function processUrls(transcriptService, urls, projectDir = process.cwd()) 
     throw new Error(`Failed to create transcripts directory: ${error.message}`);
   }
 
-  console.log(`\nTranscripts will be linked to: ${transcriptsDir}\n`);
+  logger.verbose(`Transcripts will be copied to: ${transcriptsDir}`);
 
   // Delegate to TranscriptService
   // FR-10.1: Service handles errors internally, continues processing
-  const results = await transcriptService.processBatch(urls, projectDir);
-
-  return results;
+  return transcriptService.processBatch(items, projectDir);
 }
 
 /**
- * Display batch processing results
- * Implements user feedback requirements from FR-8.1
+ * Display batch processing summary (verbose mode only)
+ * Per-video result lines are emitted during processing; this adds the
+ * aggregate box and error recap for -v runs
  *
  * @param {Object} results - Batch processing results from TranscriptService
- * @param {number} totalUrls - Total number of URLs submitted
+ * @param {number} totalInputs - Total number of resolved inputs submitted
  */
-function displayResults(results, totalUrls) {
-  if (!results) {
+function displayResults(results, totalInputs) {
+  if (!results || !logger.isVerbose()) {
     return;
   }
 
-  console.log(''); // Blank line before results
-
-  // Use existing ConsoleFormatter.formatBatchResults for consistency
-  const formattedResults = ConsoleFormatter.formatBatchResults(results, totalUrls);
-
+  const formattedResults = ConsoleFormatter.formatBatchResults(results, totalInputs);
   ConsoleFormatter.displayBox('Processing Complete', formattedResults);
 
-  // Display errors if any (with sanitized URLs)
   if (results.errors && results.errors.length > 0) {
-    console.log('Errors encountered:');
+    logger.verbose('Errors encountered:');
     results.errors.forEach((err, index) => {
-      // Security: Sanitize URL before logging
+      // Security: Sanitize input before logging
       const sanitizedUrl = err.url ? sanitizeForLog(err.url) : 'unknown';
       const sanitizedError = err.error ? err.error.substring(0, 200) : 'unknown error';
 
-      console.log(`  ${index + 1}. ${sanitizedUrl}`);
-      console.log(`     ${sanitizedError}`);
+      logger.verbose(`  ${index + 1}. ${sanitizedUrl}`);
+      logger.verbose(`     ${sanitizedError}`);
     });
-    console.log();
-  }
-
-  // Success/failure message
-  const errorCount = results.errors ? results.errors.length : 0;
-  if (errorCount === 0) {
-    console.log('All URLs processed successfully!\n');
-  } else if (results.processed > 0) {
-    console.log(
-      `Completed with ${errorCount} error(s). ${results.processed} URL${results.processed !== 1 ? 's' : ''} processed successfully.\n`
-    );
-  } else {
-    console.log(`All URLs failed to process. Please check errors above.\n`);
   }
 }
 

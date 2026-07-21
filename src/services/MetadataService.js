@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { VIDEO_ID_PATTERN, VIDEO_ID_LENGTH } = require('../utils/YouTubeConstants');
+const { logger } = require('../utils/Logger');
 
 /**
  * Metadata Service
@@ -39,7 +40,7 @@ class MetadataService {
   async fetchVideoMetadata(videoId) {
     // CRITICAL: Validate videoId format first (prevent API abuse)
     if (!videoId || videoId.length !== VIDEO_ID_LENGTH || !VIDEO_ID_PATTERN.test(videoId)) {
-      console.warn(`[MetadataService] Invalid video ID: ${videoId}`);
+      logger.verbose(`[MetadataService] Invalid video ID: ${videoId}`);
       return {
         channel: this.formatChannel(this.FALLBACK_CHANNEL),
         title: this.formatTitle(this.FALLBACK_TITLE),
@@ -47,21 +48,25 @@ class MetadataService {
     }
 
     // Outer retry loop for unknown_title cases (FR-2.6, TR-34)
-    for (let unknownTitleAttempt = 0; unknownTitleAttempt <= this.MAX_UNKNOWN_TITLE_RETRIES; unknownTitleAttempt++) {
+    for (
+      let unknownTitleAttempt = 0;
+      unknownTitleAttempt <= this.MAX_UNKNOWN_TITLE_RETRIES;
+      unknownTitleAttempt++
+    ) {
       const metadata = await this._fetchMetadataWithRetry(videoId);
 
       // Check if we got unknown_title after formatting
       if (metadata.title === 'unknown_title') {
         // If we still have retries left, sleep and retry
         if (unknownTitleAttempt < this.MAX_UNKNOWN_TITLE_RETRIES) {
-          console.log(
+          logger.verbose(
             `[MetadataService] API returned unknown_title, retrying in 3s (attempt ${unknownTitleAttempt + 1}/${this.MAX_UNKNOWN_TITLE_RETRIES})`
           );
           await this._sleep(this.UNKNOWN_TITLE_RETRY_DELAY_MS);
           continue;
         } else {
           // Max retries exhausted
-          console.log(
+          logger.verbose(
             `[MetadataService] Still unknown_title after ${this.MAX_UNKNOWN_TITLE_RETRIES} retries, proceeding with this title`
           );
           return metadata;
@@ -115,7 +120,7 @@ class MetadataService {
         // Handle retries for 503 only
         if (error.response?.status === 503 && attempt < this.MAX_RETRIES - 1) {
           const delay = this.RETRY_DELAY_MS * Math.pow(2, attempt);
-          console.warn(
+          logger.verbose(
             `[MetadataService] 503 error for ${videoId}, retrying in ${delay}ms (attempt ${attempt + 1}/${this.MAX_RETRIES})`
           );
           await this._sleep(delay);
@@ -162,7 +167,8 @@ class MetadataService {
 
     // Check for path separators and control characters only (not | which is safe in JSON)
     // Only block: / \ < > : " ? * and control chars (\x00-\x1F)
-    const UNSAFE_PATTERN = /[\/\\<>:"?*\x00-\x1F]/;
+    // eslint-disable-next-line no-control-regex
+    const UNSAFE_PATTERN = /[/\\<>:"?*\x00-\x1F]/;
 
     const safeChannel = UNSAFE_PATTERN.test(channel) ? 'Unknown Channel' : channel;
 
@@ -184,13 +190,13 @@ class MetadataService {
     const message = error.message || 'Unknown error';
 
     if (error.response) {
-      console.warn(
+      logger.verbose(
         `[${timestamp}] Metadata fetch failed for ${videoId}: HTTP ${status} - ${message}`
       );
     } else if (error.code === 'ECONNABORTED') {
-      console.warn(`[${timestamp}] Metadata fetch timeout for ${videoId} (>15s)`);
+      logger.verbose(`[${timestamp}] Metadata fetch timeout for ${videoId} (>15s)`);
     } else {
-      console.warn(`[${timestamp}] Metadata fetch error for ${videoId}: ${message}`);
+      logger.verbose(`[${timestamp}] Metadata fetch error for ${videoId}: ${message}`);
     }
   }
 
@@ -260,7 +266,7 @@ class MetadataService {
   formatChannel(channel) {
     // BUG FIX: Guard against null/undefined inputs
     if (!channel || typeof channel !== 'string') {
-      console.warn('[MetadataService] Invalid channel input for formatting');
+      logger.verbose('[MetadataService] Invalid channel input for formatting');
       return 'unknown_channel';
     }
 

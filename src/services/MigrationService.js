@@ -1,6 +1,7 @@
 const fs = require('fs-extra');
 const path = require('path');
 const dateUtils = require('../utils/dateUtils');
+const { logger } = require('../utils/Logger');
 
 /**
  * Migration Service
@@ -30,7 +31,7 @@ class MigrationService {
    * @returns {boolean} True if migration needed
    */
   needsMigration(registry) {
-    for (const [videoId, entry] of Object.entries(registry)) {
+    for (const entry of Object.values(registry)) {
       // Check for old date format (YYYY-MM-DD)
       if (/^\d{4}-\d{2}-\d{2}$/.test(entry.date_added)) {
         return true;
@@ -53,8 +54,8 @@ class MigrationService {
    * @throws {Error} If migration fails at any phase
    */
   async migrateRegistry(registry) {
-    console.log('\n=== Data Migration Starting ===\n');
-    console.log('Migrating registry to new format...');
+    logger.info('=== Data Migration Starting ===');
+    logger.info('Migrating registry to new format...');
 
     const stats = {
       total: Object.keys(registry).length,
@@ -71,7 +72,7 @@ class MigrationService {
         const migratedEntry = await this.migrateEntry(videoId, entry, stats);
         migratedRegistry[videoId] = migratedEntry;
       } catch (error) {
-        console.error(`Migration failed for ${videoId}: ${error.message}`);
+        logger.error(`Migration failed for ${videoId}: ${error.message}`);
         stats.errors.push({ videoId, error: error.message });
         // Keep original entry on migration failure
         migratedRegistry[videoId] = entry;
@@ -81,21 +82,21 @@ class MigrationService {
     // Rename transcript files
     await this.renameTranscriptFiles(registry, stats);
 
-    console.log('\n=== Migration Summary ===');
-    console.log(`Total entries: ${stats.total}`);
-    console.log(`Dates converted: ${stats.datesConverted}`);
-    console.log(`Links fields removed: ${stats.linksRemoved}`);
-    console.log(`Files renamed: ${stats.filesRenamed}`);
-    console.log(`Errors: ${stats.errors.length}`);
+    logger.info('=== Migration Summary ===');
+    logger.info(`Total entries: ${stats.total}`);
+    logger.info(`Dates converted: ${stats.datesConverted}`);
+    logger.info(`Links fields removed: ${stats.linksRemoved}`);
+    logger.info(`Files renamed: ${stats.filesRenamed}`);
+    logger.info(`Errors: ${stats.errors.length}`);
 
     if (stats.errors.length > 0) {
-      console.warn('\nMigration errors:');
+      logger.error('Migration errors:');
       stats.errors.forEach((err) => {
-        console.warn(`  ${err.videoId}: ${err.error}`);
+        logger.error(`  ${err.videoId}: ${err.error}`);
       });
     }
 
-    console.log('\n=== Migration Complete ===\n');
+    logger.info('=== Migration Complete ===');
 
     return migratedRegistry;
   }
@@ -116,24 +117,24 @@ class MigrationService {
     if (/^\d{4}-\d{2}-\d{2}$/.test(entry.date_added)) {
       migrated.date_added = dateUtils.migrateDate(entry.date_added);
       stats.datesConverted++;
-      console.log(`  ${videoId}: Date converted to ${migrated.date_added}`);
+      logger.verbose(`  ${videoId}: Date converted to ${migrated.date_added}`);
     }
 
     // Remove links field if present
     if (migrated.links !== undefined) {
       delete migrated.links;
       stats.linksRemoved++;
-      console.log(`  ${videoId}: Links field removed`);
+      logger.verbose(`  ${videoId}: Links field removed`);
     }
 
     // Ensure channel and title exist (backward compatibility)
     if (!migrated.channel) {
       migrated.channel = 'unknown_channel';
-      console.warn(`  ${videoId}: Added fallback channel`);
+      logger.verbose(`  ${videoId}: Added fallback channel`);
     }
     if (!migrated.title) {
       migrated.title = 'unknown_title';
-      console.warn(`  ${videoId}: Added fallback title`);
+      logger.verbose(`  ${videoId}: Added fallback title`);
     }
 
     return migrated;
@@ -186,7 +187,7 @@ class MigrationService {
 
         // Verify video ID exists in registry
         if (!registry[videoId]) {
-          console.warn(`  Skipping orphan file: ${file}`);
+          logger.verbose(`  Skipping orphan file: ${file}`);
           continue;
         }
 
@@ -197,7 +198,7 @@ class MigrationService {
 
         // Check if target already exists
         if (await fs.pathExists(newPath)) {
-          console.warn(`  Target exists, skipping: ${newFile}`);
+          logger.verbose(`  Target exists, skipping: ${newFile}`);
           continue;
         }
 
@@ -211,7 +212,7 @@ class MigrationService {
 
         await fs.rename(oldPath, newPath);
         stats.filesRenamed++;
-        console.log(`  Renamed: ${file} -> ${newFile}`);
+        logger.verbose(`  Renamed: ${file} -> ${newFile}`);
       }
 
       // ENHANCEMENT: Save rename log for audit trail
@@ -227,20 +228,20 @@ class MigrationService {
         );
       }
     } catch (error) {
-      console.error(`File rename error: ${error.message}`);
+      logger.error(`File rename error: ${error.message}`);
       stats.errors.push({ file: 'batch rename', error: error.message });
 
       // CRITICAL: Rollback on error
       if (renameLog.length > 0) {
-        console.warn('Rolling back file renames...');
+        logger.error('Rolling back file renames...');
         for (const { oldPath, newPath } of renameLog.reverse()) {
           try {
             if (await fs.pathExists(newPath)) {
               await fs.rename(newPath, oldPath);
-              console.log(`  Rolled back: ${path.basename(newPath)}`);
+              logger.verbose(`  Rolled back: ${path.basename(newPath)}`);
             }
           } catch (rollbackError) {
-            console.error(
+            logger.error(
               `  Rollback failed for ${path.basename(newPath)}: ${rollbackError.message}`
             );
           }
@@ -253,7 +254,7 @@ class MigrationService {
       try {
         await fs.remove(lockFilePath);
       } catch (unlockError) {
-        console.error(`Failed to remove lock file: ${unlockError.message}`);
+        logger.error(`Failed to remove lock file: ${unlockError.message}`);
       }
     }
   }
@@ -327,10 +328,10 @@ class MigrationService {
 
     try {
       await fs.copy(registryPath, backupPath);
-      console.log(`Registry backup created: ${backupPath}`);
+      logger.info(`Registry backup created: ${backupPath}`);
       return backupPath;
     } catch (error) {
-      console.error(`Backup failed: ${error.message}`);
+      logger.error(`Backup failed: ${error.message}`);
       throw new Error('Cannot proceed without backup');
     }
   }

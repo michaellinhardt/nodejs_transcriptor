@@ -134,61 +134,73 @@ Transcriptor creates a centralized storage directory in your home folder:
 
 ```
 ~/.transcriptor/
-├── data.json              # Registry tracking all transcripts and link locations
+├── data.json              # Registry tracking all transcripts (metadata)
 └── transcripts/           # Actual transcript files
     ├── dQw4w9WgXcQ.md
     ├── jNQXAC9IVRw.md
     └── ...
 ```
 
-When you run `transcriptor` in a project directory, it creates a `./transcripts/` folder with symbolic links to the centralized storage:
+When you run `transcriptor` in a project directory, it creates a `./transcripts/` folder containing real file copies of the centrally stored transcripts:
 
 ```
 your-project/
-├── youtube.md             # Input file with YouTube URLs
-└── transcripts/           # Symbolic links to ~/.transcriptor/transcripts/
-    ├── dQw4w9WgXcQ.md -> ~/.transcriptor/transcripts/dQw4w9WgXcQ.md
-    └── jNQXAC9IVRw.md -> ~/.transcriptor/transcripts/jNQXAC9IVRw.md
+├── youtube.md             # Input file with YouTube URLs (optional when passing arguments)
+└── transcripts/           # Real file copies of ~/.transcriptor/transcripts/ files
+    ├── tr_dQw4w9WgXcQ_some_title.md
+    └── tr_jNQXAC9IVRw_other_title.md
 ```
+
+The central store remains the cache/source of truth: processing an already-collected video in another project simply produces a fresh copy without any API call.
 
 ### Permissions
 
 Transcriptor requires:
 
 - **Read/write** access to `~/.transcriptor` directory (created automatically)
-- **Read** access to `youtube.md` in the current directory
-- **Write** access to create `./transcripts/` directory and symbolic links
+- **Read** access to `youtube.md` in the current directory (when used)
+- **Write** access to create `./transcripts/` directory and transcript copies
 
 ## Commands
 
 All commands support verbosity flags:
+
 - `--quiet` or `-q`: Suppress all output except errors
 - `--verbose` or `-v`: Show detailed operation logs
 
 ### Main Command: Process Transcripts
 
-**Purpose:** Extract transcripts from YouTube URLs listed in `youtube.md` file.
+**Purpose:** Extract transcripts for YouTube videos given as CLI arguments, or listed in a `youtube.md` file.
 
 **Syntax:**
 
 ```bash
-transcriptor [--quiet|--verbose]
+transcriptor [urls...] [--quiet|--verbose]
 ```
+
+Arguments may be full YouTube URLs and/or bare 11-character video IDs, comma- or space-separated, mixed freely:
+
+```bash
+transcriptor https://www.youtube.com/watch?v=dQw4w9WgXcQ,jNQXAC9IVRw
+transcriptor dQw4w9WgXcQ https://youtu.be/jNQXAC9IVRw
+```
+
+When arguments are provided, `youtube.md` is ignored. Without arguments, `youtube.md` in the current directory is processed (it also accepts bare video IDs, one entry per line).
 
 **Prerequisites:**
 
-- `youtube.md` file exists in current directory
+- URLs/IDs passed as arguments, or a `youtube.md` file in the current directory
 - API key configured in `.env` file
 
 **Workflow:**
 
-1. Reads YouTube URLs from `youtube.md` (one per line)
-2. Extracts video IDs from each URL
+1. Collects inputs from arguments or `youtube.md`
+2. Resolves each input to a video ID (deduplicated)
 3. Checks cache for existing transcripts
 4. Fetches missing transcripts from API
 5. Saves transcripts to `~/.transcriptor/transcripts/`
-6. Creates symbolic links in `./transcripts/`
-7. Updates registry with metadata and link locations
+6. Copies the transcript files into `./transcripts/`
+7. Updates registry with metadata
 
 **Example:**
 
@@ -205,23 +217,16 @@ Command:
 $ transcriptor
 ```
 
-Output (default):
+Output (default — minimal, one line per video, designed for AI/scripted use):
 
 ```
-Processing youtube.md...
-[✓] dQw4w9WgXcQ - cached (0ms)
-[✓] jNQXAC9IVRw - fetched (1250ms) - 4.2KB
-Complete: 2 processed, 0 errors, 1 cached
+cached transcripts/tr_dQw4w9WgXcQ_some_title.md
+fetched transcripts/tr_jNQXAC9IVRw_other_title.md
 ```
 
-Output (with progress indicator for large batches):
+Failures print `failed <input>: <error>` on stderr and never abort the batch. Use `-v` for detailed logs (cache checks, maintenance, summaries); use `-q` to suppress everything except errors.
 
-```
-Processing URLs: [=========================     ] 50% (5/10) dGw3k2... - 15s remaining
-Processing URLs complete: 10 items in 23.4s
-```
-
-Result: `./transcripts/` folder created with symbolic links pointing to centralized storage.
+Result: `./transcripts/` folder populated with real file copies of the centrally stored transcripts.
 
 **Notes:**
 
@@ -286,6 +291,7 @@ transcriptor data [--quiet|--verbose]
 **Verbose Mode Features:**
 
 With `--verbose` flag, displays additional cache statistics:
+
 - Entries cached in memory
 - Cache hit/miss ratio
 - Estimated memory usage
@@ -351,7 +357,6 @@ Complete: 2 transcripts removed, 40 remaining
 1. Loads registry from `~/.transcriptor/data.json`
 2. Filters transcripts with `date_added` before specified date
 3. For each transcript:
-   - Deletes all symbolic links tracked in registry
    - Deletes transcript file from central storage
    - Removes registry entry
 4. Saves updated registry
@@ -359,7 +364,7 @@ Complete: 2 transcripts removed, 40 remaining
 **Notes:**
 
 - Date is exclusive: `clean 2024-06-01` preserves transcripts from 2024-06-01 onward
-- All symbolic links are automatically removed
+- Project-local copies are not touched; delete them manually if desired
 - Operation is permanent (no undo mechanism)
 - Run `transcriptor data` first to preview impact
 - Handles missing links gracefully (continues with warning)
@@ -414,7 +419,7 @@ Transcriptor uses a **centralized caching approach** storing all transcripts in 
          │
          ▼
 ┌─────────────────┐
-│ Create Symlinks │  Link to ./transcripts/ in project
+│ Copy to Project │  Real file copy into ./transcripts/
 └─────────────────┘
 ```
 
@@ -422,15 +427,15 @@ Transcriptor uses a **centralized caching approach** storing all transcripts in 
 
 **Processing Workflow (TR-7):**
 
-1. **URL Input:** Read `youtube.md` from current directory
-2. **Parse:** Extract video IDs using regex (supports youtube.com and youtu.be)
+1. **Input:** CLI arguments (URLs/IDs) or `youtube.md` from current directory
+2. **Parse:** Extract video IDs using regex (supports youtube.com and youtu.be, plus bare IDs)
 3. **Cache Check:** Query `~/.transcriptor/data.json` registry
 4. **Decision:**
    - **If cached:** Use existing transcript (skip API call)
    - **If missing:** Fetch from Scrape Creators API
-5. **Persist:** Save transcript to `~/.transcriptor/transcripts/{videoId}.md`
-6. **Link:** Create symbolic link in `./transcripts/{videoId}.md`
-7. **Track:** Update registry with metadata and link location
+5. **Persist:** Save transcript to `~/.transcriptor/transcripts/tr_{videoId}_{title}.md`
+6. **Copy:** Copy the file into `./transcripts/` (replacing legacy symlinks/stale copies)
+7. **Track:** Update registry with metadata
 8. **Atomic Save:** Persist updated registry to disk
 
 **Cache-First Strategy:**
@@ -441,28 +446,22 @@ Every video ID is checked against the registry before making API requests. This 
 - Improves performance (instant retrieval vs. network latency)
 - Ensures consistency (single source of truth)
 
-### Symbolic Linking
+### Project-Local Copies
 
-Transcriptor creates **symbolic links** from project directories to centralized storage:
+Transcriptor copies transcripts from centralized storage into project directories as real files:
 
 **Example:**
 
 ```
-./transcripts/dQw4w9WgXcQ.md → ~/.transcriptor/transcripts/dQw4w9WgXcQ.md
+~/.transcriptor/transcripts/tr_dQw4w9WgXcQ_some_title.md  →  ./transcripts/tr_dQw4w9WgXcQ_some_title.md (copy)
 ```
 
 **Benefits:**
 
-- Transparent file access (applications see them as regular files)
-- No file duplication (storage efficiency)
-- Automatic updates (if central file changes, all links reflect it)
-- Cross-platform support (works on macOS, Linux, Windows with appropriate permissions)
-
-**Cross-Platform Considerations:**
-
-- **macOS/Linux:** Native symbolic link support
-- **Windows:** Requires administrator privileges or developer mode enabled
-- **WSL:** Full symbolic link support within Linux filesystem
+- Plain files: no symlink support or elevated privileges needed (Windows included)
+- Self-contained projects: transcripts survive even if the central store is cleaned
+- Cache reuse: re-processing a collected video produces a fresh copy without an API call
+- Legacy symlinks from older versions are automatically replaced by real copies on re-run
 
 ### Registry System
 
@@ -473,25 +472,26 @@ The registry (`~/.transcriptor/data.json`) tracks all transcripts and their usag
 ```json
 {
   "dQw4w9WgXcQ": {
-    "date_added": "2024-11-19",
-    "links": ["/Users/username/project-a/transcripts", "/Users/username/project-b/transcripts"]
+    "date_added": "241119T1430",
+    "channel": "some_channel",
+    "title": "some_title"
   },
   "jNQXAC9IVRw": {
-    "date_added": "2024-11-18",
-    "links": ["/Users/username/project-a/transcripts"]
+    "date_added": "241118T0915",
+    "channel": "other_channel",
+    "title": "other_title"
   }
 }
 ```
 
 **Fields:**
 
-- `date_added`: ISO date when transcript was first fetched (YYYY-MM-DD)
-- `links`: Array of absolute paths where symbolic links exist
+- `date_added`: timestamp when transcript was first fetched (YYMMDDTHHMM)
+- `channel` / `title`: sanitized video metadata (used for filenames)
 
 **Usage:**
 
 - Cache validation (check if transcript exists)
-- Link cleanup (remove all links when transcript deleted)
 - Statistics calculation (count, date range)
 - Integrity validation (detect orphaned entries)
 
@@ -522,7 +522,6 @@ Transcriptor implements crash-resilient persistence:
 
 - On each run, validates registry against actual files
 - Removes orphaned entries (registry reference without file)
-- Cleans broken symbolic links automatically
 
 ## Examples
 
@@ -620,7 +619,7 @@ Complete: 2 processed, 0 errors, 1 cached
 **Result:**
 
 - **API calls saved:** 1 (dQw4w9WgXcQ reused from cache)
-- **Storage saved:** 5.1KB (single copy, two symbolic links)
+- **Storage saved:** central store keeps a single authoritative copy per video
 - **Time saved:** ~1300ms (instant retrieval vs. network fetch)
 
 **Verify registry tracks both projects:**
@@ -717,7 +716,7 @@ Newest transcript: 2024-11-19
 
 - **Transcripts removed:** 45
 - **Storage freed:** 16.4 MB (34.6 MB → 18.2 MB)
-- **Symbolic links cleaned:** All links from deleted transcripts automatically removed
+- **Project copies:** untouched (remove local `transcripts/` folders manually if desired)
 
 ### Scenario 4: Error Recovery and Partial Processing
 
@@ -793,23 +792,21 @@ $ ls -la transcripts/
 lrwxr-xr-x  dQw4w9WgXcQ.md -> /Users/username/.transcriptor/transcripts/dQw4w9WgXcQ.md
 ```
 
-**Windows (with developer mode or admin privileges):**
+**Windows:**
 
 ```powershell
 PS> transcriptor
-PS> Get-Item transcripts\dQw4w9WgXcQ.md | Select-Object LinkType, Target
+PS> Get-Item transcripts\tr_dQw4w9WgXcQ_some_title.md
 
-LinkType     Target
---------     ------
-SymbolicLink C:\Users\username\.transcriptor\transcripts\dQw4w9WgXcQ.md
+# Regular file - no symlink privileges required
 ```
 
 **WSL (Windows Subsystem for Linux):**
 
 ```bash
 $ transcriptor
-$ readlink transcripts/dQw4w9WgXcQ.md
-/home/username/.transcriptor/transcripts/dQw4w9WgXcQ.md
+$ file transcripts/tr_dQw4w9WgXcQ_some_title.md
+transcripts/tr_dQw4w9WgXcQ_some_title.md: UTF-8 Unicode text
 ```
 
 ## Advanced Features
@@ -839,18 +836,21 @@ PROFILE=true NODE_ENV=development transcriptor --verbose
 ### Verbosity Examples
 
 **Default output:**
+
 ```bash
 transcriptor
 # Shows essential operation feedback
 ```
 
 **Quiet mode (automation):**
+
 ```bash
 transcriptor --quiet
 # Only errors displayed, exit code indicates success/failure
 ```
 
 **Verbose mode (debugging):**
+
 ```bash
 transcriptor --verbose
 # Shows:
@@ -988,25 +988,6 @@ Error: EACCES: permission denied, mkdir '/Users/username/.transcriptor'
 
 ---
 
-**Problem: Symbolic link creation fails on Windows**
-
-```powershell
-Error: EPERM: operation not permitted, symlink
-```
-
-**Solutions:**
-
-1. **Enable Developer Mode:**
-   - Open Settings → Update & Security → For developers
-   - Enable "Developer Mode"
-   - Restart terminal
-2. **Run as Administrator:**
-   - Right-click PowerShell/Command Prompt
-   - Select "Run as administrator"
-3. **Use WSL (recommended):**
-   - Install Windows Subsystem for Linux
-   - Run `transcriptor` within WSL environment
-
 ### API Integration Issues
 
 **Problem: API rate limited (429 error)**
@@ -1102,29 +1083,14 @@ Registry references a transcript file that doesn't exist (manually deleted or co
 
 ---
 
-**Problem: Broken symbolic links in ./transcripts/**
+**Problem: Stale or leftover symlinks in ./transcripts/ (from older versions)**
 
-```bash
-$ ls -la transcripts/
-lrwxr-xr-x  dQw4w9WgXcQ.md -> ~/.transcriptor/transcripts/dQw4w9WgXcQ.md (broken)
-```
-
-**Causes:**
-
-- Central transcript file was deleted
-- Registry entry removed but link persists
+Older versions created symbolic links instead of file copies.
 
 **Solutions:**
 
-1. Re-run `transcriptor` to recreate missing transcripts:
-   ```bash
-   transcriptor
-   ```
-2. Manually remove broken links:
-   ```bash
-   find transcripts/ -type l ! -exec test -e {} \; -delete
-   ```
-3. Clean and rebuild:
+1. Re-run `transcriptor` — existing symlinks are automatically replaced by real copies
+2. Or clean and rebuild:
    ```bash
    rm -rf transcripts/
    transcriptor

@@ -11,9 +11,9 @@ class ResultFactory {
    * @param {boolean} data.success - Processing success flag
    * @param {string} data.videoId - Video identifier
    * @param {boolean} data.cached - Whether transcript was cached
-   * @param {boolean} data.linked - Whether link was created
-   * @param {string|null} data.linkPath - Path to created link
-   * @param {boolean} data.replaced - Whether existing link was replaced
+   * @param {boolean} data.copied - Whether local copy was created
+   * @param {string|null} data.copyPath - Path to created local copy
+   * @param {boolean} data.replaced - Whether existing copy was replaced
    * @returns {Object} Standardized process video result
    */
   static createProcessVideoResult(data) {
@@ -21,8 +21,8 @@ class ResultFactory {
       success: data.success || false,
       videoId: data.videoId,
       cached: data.cached || false,
-      linked: data.linked || false,
-      linkPath: data.linkPath || null,
+      copied: data.copied || false,
+      copyPath: data.copyPath || null,
       replaced: data.replaced || false,
     };
   }
@@ -36,7 +36,7 @@ class ResultFactory {
       processed: 0,
       cached: 0,
       fetched: 0,
-      linked: 0,
+      copied: 0,
       failed: 0,
       errors: [],
     };

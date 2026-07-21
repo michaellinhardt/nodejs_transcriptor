@@ -6,6 +6,7 @@
 
 const fs = require('fs-extra');
 const path = require('path');
+const { logger } = require('./Logger');
 
 /**
  * Calculate all repository statistics
@@ -77,7 +78,6 @@ async function calculateStatisticsFromMetadata(metadata, storagePath) {
     channel: m.channel,
     title: m.title,
     date_added: m.date,
-    links: m.links || [],
   }));
 
   return {
@@ -141,7 +141,7 @@ function getDateRange(registry) {
 async function getFolderSize(folderPath) {
   // Guard: Validate input path (SECURITY)
   if (!folderPath || typeof folderPath !== 'string') {
-    console.warn('Invalid folder path provided to getFolderSize');
+    logger.verbose('Invalid folder path provided to getFolderSize');
     return 0;
   }
 
@@ -180,13 +180,13 @@ async function getFolderSize(folderPath) {
         // Sanitize path in production to avoid info leakage (SECURITY)
         const displayPath =
           process.env.NODE_ENV === 'production' ? path.basename(itemPath) : itemPath;
-        console.warn(`Skipping inaccessible item: ${displayPath}`);
+        logger.verbose(`Skipping inaccessible item: ${displayPath}`);
       }
     }
   } catch (error) {
     // Sanitize path in production (SECURITY)
     const displayPath = process.env.NODE_ENV === 'production' ? 'storage directory' : folderPath;
-    console.warn(`Cannot read directory ${displayPath}: ${error.message}`);
+    logger.verbose(`Cannot read directory ${displayPath}: ${error.message}`);
   }
 
   return totalSize;

@@ -6,6 +6,8 @@
  *
  * @class MaintenanceService
  */
+const { logger } = require('../utils/Logger');
+
 class MaintenanceService {
   /**
    * @param {StorageService} storageService - Storage layer dependency
@@ -73,7 +75,7 @@ class MaintenanceService {
       return stats;
     }
 
-    console.log(`[Maintenance] Validating ${entries.length} registry entries...`);
+    logger.verbose(`[Maintenance] Validating ${entries.length} registry entries...`);
 
     // 2. Collect orphaned entries (fail-safe iteration)
     const orphans = [];
@@ -87,7 +89,7 @@ class MaintenanceService {
           videoId,
           error: 'Invalid entry structure (not an object)',
         });
-        console.warn(`[Maintenance] Skipping invalid entry: ${videoId}`);
+        logger.verbose(`[Maintenance] Skipping invalid entry: ${videoId}`);
         continue;
       }
 
@@ -103,17 +105,17 @@ class MaintenanceService {
           videoId,
           error: error.message || 'Unknown validation error',
         });
-        console.warn(`[Maintenance] Error checking ${videoId}: ${error.message}`);
+        logger.verbose(`[Maintenance] Error checking ${videoId}: ${error.message}`);
       }
     }
 
     // OPTIMIZATION: Early return if no cleanup needed
     if (orphans.length === 0) {
-      console.log('[Maintenance] All entries valid, no cleanup needed');
+      logger.verbose('[Maintenance] All entries valid, no cleanup needed');
       return stats;
     }
 
-    console.log(`[Maintenance] Found ${orphans.length} orphaned entries`);
+    logger.verbose(`[Maintenance] Found ${orphans.length} orphaned entries`);
 
     // 3. Cleanup orphans (fail-safe batch processing)
     for (const { videoId, entry } of orphans) {
@@ -131,7 +133,7 @@ class MaintenanceService {
           videoId,
           error: error.message || 'Unknown cleanup error',
         });
-        console.error(`[Maintenance] Failed to remove ${videoId}: ${error.message}`);
+        logger.verbose(`[Maintenance] Failed to remove ${videoId}: ${error.message}`);
       }
     }
 
@@ -139,7 +141,9 @@ class MaintenanceService {
     if (stats.orphaned > 0) {
       try {
         await this.storage.saveRegistry(registry);
-        console.log(`[Maintenance] Registry updated, removed ${stats.orphaned} orphaned entries`);
+        logger.verbose(
+          `[Maintenance] Registry updated, removed ${stats.orphaned} orphaned entries`
+        );
       } catch (error) {
         // CRITICAL: Cleanup succeeded but persistence failed
         throw new Error(
@@ -165,7 +169,7 @@ class MaintenanceService {
    * @private
    */
   async _removeOrphanedEntry(videoId, entry, registry) {
-    console.log(
+    logger.verbose(
       `[Maintenance] Removing orphaned entry: ${videoId} (added ${entry.date_added || 'unknown'})`
     );
 
@@ -180,7 +184,7 @@ class MaintenanceService {
 
       // BUG PREVENTION: Validate linkResults structure before accessing
       if (!linkResults || typeof linkResults !== 'object') {
-        console.warn(`[Maintenance] Invalid link cleanup results for ${videoId}`);
+        logger.verbose(`[Maintenance] Invalid copy cleanup results for ${videoId}`);
       } else {
         cleanupStats.linksRemoved = linkResults.removed || 0;
 
@@ -191,28 +195,30 @@ class MaintenanceService {
 
         // Log results with null safety
         if (linkResults.removed > 0) {
-          console.log(`[Maintenance]   Removed ${linkResults.removed} symbolic link(s)`);
+          logger.verbose(`[Maintenance]   Removed ${linkResults.removed} local cop(y/ies)`);
         }
         if (linkResults.skipped > 0) {
-          console.log(`[Maintenance]   Skipped ${linkResults.skipped} missing link(s)`);
+          logger.verbose(`[Maintenance]   Skipped ${linkResults.skipped} missing cop(y/ies)`);
         }
         if (Array.isArray(linkResults.errors) && linkResults.errors.length > 0) {
-          console.warn(`[Maintenance]   Failed to remove ${linkResults.errors.length} link(s)`);
+          logger.verbose(
+            `[Maintenance]   Failed to remove ${linkResults.errors.length} cop(y/ies)`
+          );
           linkResults.errors.forEach((err) => {
-            console.warn(`[Maintenance]     ${err.path}: ${err.error}`);
+            logger.verbose(`[Maintenance]     ${err.path}: ${err.error}`);
           });
         }
       }
     } catch (linkError) {
       // FAIL-SAFE: Continue with registry cleanup even if link cleanup fails
-      console.error(`[Maintenance] Link cleanup failed for ${videoId}: ${linkError.message}`);
-      console.error(`[Maintenance] Continuing with registry entry removal`);
+      logger.verbose(`[Maintenance] Copy cleanup failed for ${videoId}: ${linkError.message}`);
+      logger.verbose(`[Maintenance] Continuing with registry entry removal`);
     }
 
     // 2. Delete registry entry (in-place mutation)
     delete registry[videoId];
 
-    console.log(`[Maintenance]   Orphaned entry removed`);
+    logger.verbose(`[Maintenance]   Orphaned entry removed`);
 
     return cleanupStats;
   }

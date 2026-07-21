@@ -82,7 +82,8 @@ function handleInitializationError(error) {
 /**
  * Display statistics in human-readable format
  * Implements TR-3 output specification with metadata support
- * Consistent with process.js output style
+ * Default mode prints only the four summary lines (minimal, AI-friendly);
+ * banner and per-entry details appear in verbose mode
  * @param {Object} stats - Statistics object from calculateStatistics
  */
 async function displayStatistics(stats) {
@@ -92,8 +93,7 @@ async function displayStatistics(stats) {
     return;
   }
 
-  // Align output format with process.js command style
-  logger.info('\n=== Transcriptor Repository Statistics ===\n');
+  logger.verbose('=== Transcriptor Repository Statistics ===');
 
   // Use safe defaults if fields missing (BUG FIX)
   const total = typeof stats.total === 'number' ? stats.total : 0;
@@ -117,18 +117,14 @@ async function displayStatistics(stats) {
     logger.info('Newest:            N/A (date unavailable)');
   }
 
-  logger.info(''); // Trailing blank line for readability
-
-  // Display per-entry metadata if available
+  // Per-entry metadata is verbose-only detail
   if (stats.entries && Array.isArray(stats.entries) && stats.entries.length > 0) {
-    logger.info('--- Per Entry Details ---\n');
+    logger.verbose('--- Per Entry Details ---');
     for (const entry of stats.entries) {
-      logger.info(`Video ID: ${entry.videoId}`);
-      logger.info(`  Channel: ${entry.channel || 'N/A'}`);
-      logger.info(`  Title: ${entry.title || 'N/A'}`);
-      logger.info(`  Date Added: ${entry.date_added || 'N/A'}`);
-      logger.info(`  Links: ${entry.links ? entry.links.length : 0}`);
-      logger.info('');
+      logger.verbose(`Video ID: ${entry.videoId}`);
+      logger.verbose(`  Channel: ${entry.channel || 'N/A'}`);
+      logger.verbose(`  Title: ${entry.title || 'N/A'}`);
+      logger.verbose(`  Date Added: ${entry.date_added || 'N/A'}`);
     }
   }
 }

@@ -69,18 +69,21 @@ function setupVerbosity() {
  * Ensures all commands registered before parsing begins
  */
 function setupCommands() {
-  // Default action: process youtube.md file in current directory
+  // Default action: process CLI-provided URLs/IDs, or youtube.md in current directory
   // Implements FR-8.1, TR-1
+  // Accepts one or more arguments, each possibly comma-separated, mixing full
+  // YouTube URLs and bare 11-char video IDs. Subcommands (help/data/clean)
+  // take precedence over URL arguments.
+  program.argument('[urls...]', 'YouTube URLs or 11-char video IDs (comma-separated allowed)');
   program.action(
-    asyncHandler(async () => {
+    asyncHandler(async (urls) => {
       let processCommand;
       try {
         processCommand = require('./commands/process');
       } catch (error) {
         throw new Error(`Failed to load process command: ${error.message}`);
       }
-      const opts = program.opts();
-      await processCommand(opts);
+      await processCommand(urls || []);
     })
   );
 
@@ -142,7 +145,7 @@ function setupCommands() {
     setupCommands();
 
     // Use preAction hook to set verbosity before any command runs
-    program.hook('preAction', (thisCommand) => {
+    program.hook('preAction', () => {
       setupVerbosity();
     });
 

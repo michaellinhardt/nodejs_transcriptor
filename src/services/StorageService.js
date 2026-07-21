@@ -2,6 +2,7 @@ const fs = require('fs-extra');
 const path = require('path');
 const validators = require('../utils/validators');
 const RegistryCache = require('./RegistryCache');
+const { logger } = require('../utils/Logger');
 
 /**
  * Storage Service
@@ -59,7 +60,7 @@ class StorageService {
       }
     } catch (error) {
       this.initialized = false;
-      console.error('Failed to initialize storage:', error.message);
+      logger.verbose(`Failed to initialize storage: ${error.message}`);
       throw new Error(`Storage initialization failed: ${error.message}`);
     }
   }
@@ -92,7 +93,7 @@ class StorageService {
     const migrationService = new MigrationService(this, this.paths);
 
     if (migrationService.needsMigration(registryData)) {
-      console.log('Old registry format detected - migration required');
+      logger.info('Old registry format detected - migration required');
 
       let backupPath;
       try {
@@ -103,33 +104,33 @@ class StorageService {
         const migratedData = await migrationService.migrateRegistry(registryData);
 
         // PHASE 3: CRITICAL VALIDATION before save
-        console.log('Validating migrated registry...');
+        logger.info('Validating migrated registry...');
         const validationErrors = migrationService.validateMigratedRegistry(migratedData);
         if (validationErrors.length > 0) {
-          console.error('Migration validation failed:');
-          validationErrors.forEach((err) => console.error(`  - ${err}`));
+          logger.error('Migration validation failed:');
+          validationErrors.forEach((err) => logger.error(`  - ${err}`));
           throw new Error(`Migration produced ${validationErrors.length} invalid entries`);
         }
 
         // PHASE 4: Save migrated registry atomically
         await this.saveRegistry(migratedData);
 
-        console.log('Migration complete - registry updated');
-        console.log(`Backup preserved at: ${backupPath}`);
+        logger.info('Migration complete - registry updated');
+        logger.info(`Backup preserved at: ${backupPath}`);
 
         return migratedData;
       } catch (migrationError) {
-        console.error('Migration failed:', migrationError.message);
+        logger.error(`Migration failed: ${migrationError.message}`);
 
         // CRITICAL: Automatic rollback on failure
         if (backupPath && (await fs.pathExists(backupPath))) {
-          console.warn('Rolling back to backup...');
+          logger.error('Rolling back to backup...');
           try {
             await fs.copy(backupPath, registryPath, { overwrite: true });
-            console.log('Rollback successful - original registry restored');
+            logger.info('Rollback successful - original registry restored');
           } catch (rollbackError) {
-            console.error('CRITICAL: Rollback failed:', rollbackError.message);
-            console.error(`Manual restore required from: ${backupPath}`);
+            logger.error(`CRITICAL: Rollback failed: ${rollbackError.message}`);
+            logger.error(`Manual restore required from: ${backupPath}`);
           }
         }
 
@@ -237,7 +238,7 @@ class StorageService {
 
       return true;
     } catch (error) {
-      console.warn(`Registry validation threw exception: ${error.message}`);
+      logger.verbose(`Registry validation threw exception: ${error.message}`);
       return false;
     }
   }
@@ -294,7 +295,7 @@ class StorageService {
       }
       // CRITICAL: Validate channel length (prevent abuse)
       if (entry.channel.length > 200) {
-        console.warn(`Channel name exceeds 200 chars`);
+        logger.verbose(`Channel name exceeds 200 chars`);
         return false;
       }
     }
@@ -306,7 +307,7 @@ class StorageService {
       }
       // CRITICAL: Validate title length (prevent abuse)
       if (entry.title.length > 500) {
-        console.warn(`Title exceeds 500 chars`);
+        logger.verbose(`Title exceeds 500 chars`);
         return false;
       }
     }
@@ -427,7 +428,7 @@ class StorageService {
         await fs.remove(tempPath);
       }
     } catch (cleanupError) {
-      console.warn(`Temp file cleanup failed: ${cleanupError.message}`);
+      logger.verbose(`Temp file cleanup failed: ${cleanupError.message}`);
     }
   }
 
@@ -490,10 +491,7 @@ class StorageService {
     // Check for existing files with different video IDs
     while (await fs.pathExists(path.join(transcriptsPath, finalFilename))) {
       // Read existing file to check video ID
-      const existingContent = await fs.readFile(
-        path.join(transcriptsPath, finalFilename),
-        'utf8'
-      );
+      const existingContent = await fs.readFile(path.join(transcriptsPath, finalFilename), 'utf8');
 
       // If same video ID, this is the correct file (updating metadata)
       if (existingContent.includes(`Youtube ID: ${videoId}`)) {
@@ -605,16 +603,16 @@ class StorageService {
     }
 
     if (error.code === 'EACCES' || error.code === 'EPERM') {
-      console.warn(`Permission denied checking transcript ${videoId}`);
+      logger.verbose(`Permission denied checking transcript ${videoId}`);
       return false;
     }
 
     if (error.code === 'EINVAL') {
-      console.warn(`Invalid path for transcript ${videoId}: ${error.message}`);
+      logger.verbose(`Invalid path for transcript ${videoId}: ${error.message}`);
       return false;
     }
 
-    console.warn(`Existence check failed for ${videoId}: ${error.message}`);
+    logger.verbose(`Existence check failed for ${videoId}: ${error.message}`);
     return false;
   }
 
@@ -730,13 +728,12 @@ class StorageService {
       // Search for tr_ prefix pattern
       const match = files.find(
         (file) =>
-          (file.startsWith(`tr_${videoId}_`) && file.endsWith('.md')) ||
-          file === `tr_${videoId}.md`
+          (file.startsWith(`tr_${videoId}_`) && file.endsWith('.md')) || file === `tr_${videoId}.md`
       );
 
       return match ? path.join(transcriptsPath, match) : null;
     } catch (error) {
-      console.warn(`Error finding transcript for ${videoId}: ${error.message}`);
+      logger.verbose(`Error finding transcript for ${videoId}: ${error.message}`);
       return null;
     }
   }

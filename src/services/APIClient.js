@@ -10,6 +10,7 @@ const {
 const ErrorHandler = require('../utils/ErrorHandler');
 const ValidationHelpers = require('../utils/ValidationHelpers');
 const URLValidator = require('../utils/URLValidator');
+const { logger } = require('../utils/Logger');
 
 /**
  * API Client for Scrape Creators Service
@@ -156,7 +157,7 @@ class APIClient {
     const requestUrl = config.url || config.baseURL;
     const requestMethod = config.method?.toUpperCase() || 'REQUEST';
 
-    console.log(`[API] ${requestMethod} ${requestUrl}`);
+    logger.verbose(`[API] ${requestMethod} ${requestUrl}`);
 
     return config;
   }
@@ -170,7 +171,7 @@ class APIClient {
   handleFailedRequest(error) {
     const errorMessage = error?.message || String(error) || 'Unknown error';
 
-    console.error('[API] Request preparation failed:', errorMessage);
+    logger.verbose('[API] Request preparation failed:', errorMessage);
 
     return Promise.reject(error);
   }
@@ -185,7 +186,7 @@ class APIClient {
     const responseUrl = response.config?.url || response.config?.baseURL || '[unknown]';
     const responseStatus = response.status || '[no status]';
 
-    console.log(`[API] Response ${responseStatus} from ${responseUrl}`);
+    logger.verbose(`[API] Response ${responseStatus} from ${responseUrl}`);
 
     return response;
   }
@@ -225,17 +226,17 @@ class APIClient {
     const videoId = URLValidator.extractVideoId(videoUrl);
     const startTime = Date.now();
 
-    console.log(`[API] Fetching transcript for video: ${videoId}`);
+    logger.verbose(`[API] Fetching transcript for video: ${videoId}`);
 
     if (this.inflightRequests.has(videoId)) {
-      console.log(`[API] Deduplicating request for ${videoId}`);
+      logger.verbose(`[API] Deduplicating request for ${videoId}`);
       return this.inflightRequests.get(videoId);
     }
 
     const requestPromise = this.fetchWithRetry(videoUrl)
       .then((transcript) => {
         const duration = Date.now() - startTime;
-        console.log(`[API] Transcript received: ${transcript.length} chars in ${duration}ms`);
+        logger.verbose(`[API] Transcript received: ${transcript.length} chars in ${duration}ms`);
         return transcript;
       })
       .finally(() => {
@@ -288,7 +289,9 @@ class APIClient {
    * @returns {Promise<string>} Transcript text
    */
   async executeApiRequest(videoUrl) {
-    const response = await this.httpClient.get(API_CLIENT_CONFIG.ENDPOINT, { params: { url: videoUrl } });
+    const response = await this.httpClient.get(API_CLIENT_CONFIG.ENDPOINT, {
+      params: { url: videoUrl },
+    });
 
     if (!response) {
       throw this.createAppError(ERROR_TYPES.VALIDATION, 'API returned null response object');
@@ -343,7 +346,7 @@ class APIClient {
     const elapsedMs = Date.now() - startTime;
     const maxRetries = RETRY_CONFIG.MAX_ATTEMPTS - 1;
 
-    console.warn(
+    logger.verbose(
       `[API] Rate limited. Retry ${attempt}/${maxRetries} ` +
         `after ${delayMs}ms (total elapsed: ${elapsedMs}ms)`
     );
@@ -374,12 +377,12 @@ class APIClient {
    */
   useServerProvidedDelay(retryAfterSeconds) {
     if (retryAfterSeconds === 0) {
-      console.warn('[API] Server requested immediate retry - applying minimum delay');
+      logger.verbose('[API] Server requested immediate retry - applying minimum delay');
       return this.applyJitter(RETRY_CONFIG.MIN_DELAY_MS);
     }
 
     const delayMs = retryAfterSeconds * 1000;
-    console.log(`[API] Using server-provided Retry-After: ${retryAfterSeconds}s`);
+    logger.verbose(`[API] Using server-provided Retry-After: ${retryAfterSeconds}s`);
     return Math.round(delayMs);
   }
 
@@ -413,12 +416,12 @@ class APIClient {
     const retryAfterSeconds = parseInt(retryAfter, 10);
 
     if (isNaN(retryAfterSeconds) || retryAfterSeconds < 0) {
-      console.warn(`[API] Invalid Retry-After header: ${retryAfter}`);
+      logger.verbose(`[API] Invalid Retry-After header: ${retryAfter}`);
       return null;
     }
 
     if (retryAfterSeconds > RETRY_BUDGET.MAX_RETRY_AFTER_SECONDS) {
-      console.warn(
+      logger.verbose(
         `[API] Retry-After ${retryAfterSeconds}s exceeds maximum ` +
           `${RETRY_BUDGET.MAX_RETRY_AFTER_SECONDS}s - capping`
       );
@@ -484,7 +487,7 @@ class APIClient {
    * @public
    */
   cleanup() {
-    console.log(`[API] Cleaning up ${this.activeTimeouts.size} active timeout(s)`);
+    logger.verbose(`[API] Cleaning up ${this.activeTimeouts.size} active timeout(s)`);
 
     for (const timeoutId of this.activeTimeouts) {
       clearTimeout(timeoutId);

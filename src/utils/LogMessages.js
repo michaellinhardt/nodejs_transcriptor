@@ -27,11 +27,11 @@ const LOG_MESSAGES = {
 
   FETCH_SAVED: (videoId) => `[Fetch] Saved: ${videoId}`,
 
-  LINK_CREATED: (path) => `[Link] Created: ${path}`,
+  COPY_CREATED: (path) => `[Copy] Created: ${path}`,
 
   PROCESS_START: (videoId, url) => `[Process] Processing ${videoId} from ${url}`,
-  PROCESS_SUCCESS: (videoId, cached, linked) =>
-    `[Process] Success ${videoId} - cached: ${cached}, linked: ${linked}`,
+  PROCESS_SUCCESS: (videoId, cached, copied) =>
+    `[Process] Success ${videoId} - cached: ${cached}, copied: ${copied}`,
   PROCESS_FAILED: (url, errorMessage) => `[Process] Failed ${url}: ${errorMessage}`,
   PROCESS_NO_URLS: '[Process] No URLs to process',
 
