@@ -66,7 +66,7 @@ function helpCommand() {
 
   console.log('  1. Process URLs/IDs directly from the command line:');
   console.log('     $ transcriptor https://www.youtube.com/watch?v=dQw4w9WgXcQ,jNQXAC9IVRw');
-  console.log('     → One line per video: "cached|fetched transcripts/<file>.md"');
+  console.log('     → One line per video: "transcripts/<file>.md"');
   console.log('       (or "failed <input>: <error>")\n');
 
   console.log('  2. Create youtube.md with YouTube URLs or video IDs:');

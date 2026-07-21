@@ -26,8 +26,9 @@ const {
  * - youtube.md in the current directory (used when no arguments given)
  *
  * Output contract (AI-friendly): default mode prints exactly one line per
- * video - `cached|fetched <relative-path>` or `failed <input>: <error>`.
- * All other detail is verbose-only (-v); -q suppresses success lines too.
+ * video - `<relative-path>` or `failed <input>: <error>`. All other detail,
+ * including cached/fetched origin, is verbose-only (-v); -q suppresses
+ * success lines too.
  *
  * Security considerations (TR-13, Security):
  * - Validate file size before reading (max 10MB)

@@ -28,8 +28,9 @@ transcriptor clean YYYY-MM-DD     # remove transcripts older than the given date
 ```
 
 Output is minimal by design (the CLI is meant to be driven by an AI): one line per
-video — `cached|fetched <relative-path>` on stdout, `failed <input>: <error>` on
-stderr. All detailed logs, summaries, and maintenance chatter appear only with `-v`.
+video — the relative file path on stdout, `failed <input>: <error>` on stderr. All
+detailed logs (incl. cached/fetched origin), summaries, and maintenance chatter
+appear only with `-v`.
 
 Dev scripts (see `package.json`):
 

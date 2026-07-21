@@ -18,8 +18,8 @@ const {
  * Implements FR-2.2, FR-2.3, FR-3.2, TR-6, TR-7, TR-25, BR-1
  *
  * Output contract: default mode emits exactly one line per video
- * (`cached|fetched <relative-path>` on stdout, `failed <input>: <error>` on
- * stderr); all diagnostic detail goes through logger.verbose
+ * (`<relative-path>` on stdout, `failed <input>: <error>` on stderr);
+ * all diagnostic detail (incl. cached/fetched origin) goes through verbose
  *
  * @class TranscriptService
  */
@@ -574,7 +574,8 @@ class TranscriptService {
    * Implements FR-1.1, FR-2.3, TR-7 complete workflow
    *
    * Emits the per-video result lines that form the default CLI output:
-   * `cached|fetched <relative-path>` (stdout) or `failed <input>: <error>` (stderr)
+   * `<relative-path>` (stdout) or `failed <input>: <error>` (stderr);
+   * verbose mode prefixes the path with its `cached|fetched` origin
    *
    * @param {Array<{input: string, videoId: string, url: string}>} items - Resolved inputs
    * @param {string} projectDir - Target directory for copies (defaults to cwd)
@@ -603,9 +604,14 @@ class TranscriptService {
         const itemResult = await this._processSingleItem(item, absoluteProjectDir);
         this._aggregateBatchResult(results, itemResult);
 
-        // Default-mode output: one line per video (FR-8.1 minimal output)
+        // Default-mode output: one line per video, path only (FR-8.1 minimal output)
+        // cached/fetched origin is diagnostic detail - shown only in verbose
         const relativePath = path.relative(process.cwd(), itemResult.path) || itemResult.path;
-        logger.info(`${itemResult.wasCached ? 'cached' : 'fetched'} ${relativePath}`);
+        if (logger.isVerbose()) {
+          logger.info(`${itemResult.wasCached ? 'cached' : 'fetched'} ${relativePath}`);
+        } else {
+          logger.info(relativePath);
+        }
       } catch (error) {
         ResultFactory.addBatchError(results, item.input, error.message);
         logger.error(`failed ${item.input}: ${error.message}`);

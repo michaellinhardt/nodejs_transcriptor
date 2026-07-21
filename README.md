@@ -220,11 +220,11 @@ $ transcriptor
 Output (default — minimal, one line per video, designed for AI/scripted use):
 
 ```
-cached transcripts/tr_dQw4w9WgXcQ_some_title.md
-fetched transcripts/tr_jNQXAC9IVRw_other_title.md
+transcripts/tr_dQw4w9WgXcQ_some_title.md
+transcripts/tr_jNQXAC9IVRw_other_title.md
 ```
 
-Failures print `failed <input>: <error>` on stderr and never abort the batch. Use `-v` for detailed logs (cache checks, maintenance, summaries); use `-q` to suppress everything except errors.
+Failures print `failed <input>: <error>` on stderr and never abort the batch. Use `-v` for detailed logs (cached/fetched origin, cache checks, maintenance, summaries); use `-q` to suppress everything except errors.
 
 Result: `./transcripts/` folder populated with real file copies of the centrally stored transcripts.
 
